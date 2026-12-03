@@ -47,7 +47,7 @@ jobs:
             requirements-dev.txt
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg    # the worker agent's tests scan real media files
       - run: pip install -r requirements.txt -r requirements-dev.txt
-      - run: python -m pytest -q
+      - run: python -m pytest -q -n auto --dist loadfile    # parallel, one test file stays on one worker (about 4 minutes instead of 12)
 
   image:
     if: github.event.pull_request.draft != true

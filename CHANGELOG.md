@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.15
+
+Update SyncHub; the workers only need it if you want them to show the same number. No migration.
+
+- **Tests run in parallel.** The full suite (about 2,500 tests) now runs on all of the CI machine's cores (`pytest-xdist`, one test file stays together on one worker), about 4 minutes instead of 12. Same tests, same checks. Locally `python -m pytest -n auto --dist loadfile` does the same; plain `python -m pytest` still works.
+- **Worker share message.** When a share has no marker file the worker now says what to do first ("Mount the share, then run --init-roots...") and the path after it. The report keeps 200 characters, so a very long path used to cut the advice off; parallel test runs have longer temporary paths and showed it.
+
 ## 1.9.14
 
 Update SyncHub only (the workers are unchanged). No migration. Nothing changes until you switch the elf on in Settings > TV dashboard > Elf on the Shelf.
