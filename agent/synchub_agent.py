@@ -530,7 +530,7 @@ def check_root(path, text, write_test=False):
             with open(os.path.join(path, MARKER), "r", encoding="utf-8", errors="replace") as handle:
                 found = handle.read(256).strip()
         except FileNotFoundError:
-            out.update(state="no_marker", message=f"{path} has no {MARKER} file. It may be an unmounted (empty) folder or not set up yet: mount the share, then run --init-roots.")
+            out.update(state="no_marker", message=f"Mount the share, then run --init-roots (an unmounted, empty folder looks like this too). {path} has no {MARKER} file.")     # the advice comes first: the report keeps 200 characters and a long path used to cut it off
             return out
         if found != text:
             out.update(state="wrong_marker", message=f"{path} is marked '{found}' but should be '{text}': the wrong share is mounted here.")
