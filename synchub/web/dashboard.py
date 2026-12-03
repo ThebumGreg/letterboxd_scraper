@@ -23,7 +23,7 @@ def register(app):
     @app.get("/dash/<token>/data")
     def dash_data(token):
         _checked(token)
-        response = jsonify(data.cached(request.args.get("mode")))
+        response = jsonify(data.cached(request.args.get("mode"), elf_preview=request.args.get("elf") == "1"))
         response.headers["Cache-Control"] = "no-store"
         return response
 

@@ -54,6 +54,39 @@
   #new figcaption { font-size:1.7vh; color:var(--dim); margin-top:.4vh; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   footer { text-align:center; font-size:3.2vh; color:var(--dim); font-style:italic; min-height:4.6vh; }
   footer b { color:var(--text); font-weight:400; } footer small { font-style:normal; font-size:.7em; color:var(--accent); text-transform:uppercase; letter-spacing:.06em; margin-right:.6em; } footer span { font-style:normal; font-size:.75em; margin-left:.6em; }
+
+  /* the Elf on the Shelf screen (synchub/dashboard/elf.py): full screen, drawn here, nothing loaded from the internet. Animation uses transform and opacity only so a TV browser stays smooth. */
+  #elf { position:fixed; inset:0; z-index:9; opacity:0; visibility:hidden; transition:opacity 1.2s ease, visibility 0s 1.2s; overflow:hidden; color:#fff6e5;
+         font-family:"Chalkboard SE","Comic Neue","Comic Sans MS","Marker Felt","Segoe Print",system-ui,sans-serif;
+         background:radial-gradient(ellipse at 28% 62%, #1f5a3d 0%, #0f2f2a 38%, #0a1220 78%); }
+  #elf.on { opacity:1; visibility:visible; transition:opacity 1.2s ease; }
+  #elf .stars, #elf .snow { position:absolute; inset:0; pointer-events:none; }
+  #elf .star { position:absolute; width:.45vh; height:.45vh; border-radius:50%; background:#fff8dc; animation:elftwinkle 4s ease-in-out infinite; }
+  #elf .flake { position:absolute; top:-6vh; border-radius:50%; background:#fff; opacity:.85; animation:elffall linear infinite; will-change:transform; }
+  #elf .lights { position:absolute; top:0; left:0; right:0; height:9vh; display:flex; justify-content:space-around; align-items:flex-start; pointer-events:none; }
+  #elf .lights:before { content:""; position:absolute; left:-2vw; right:-2vw; top:-5vh; height:9vh; border-bottom:.5vh solid #14391f; border-radius:0 0 50% 50%; }
+  #elf .bulb { position:relative; width:2.2vh; height:3.2vh; border-radius:50% 50% 55% 55%; margin-top:3.4vh; background:var(--b); box-shadow:0 0 2.4vh .8vh var(--b); animation:elfglow 2.4s ease-in-out infinite; }
+  #elf .bulb:nth-child(4n+1) { --b:#ff5d5d; } #elf .bulb:nth-child(4n+2) { --b:#ffd43b; animation-delay:.6s; } #elf .bulb:nth-child(4n+3) { --b:#69db7c; animation-delay:1.2s; } #elf .bulb:nth-child(4n+4) { --b:#4dabf7; animation-delay:1.8s; }
+  #elf .scene { position:absolute; inset:0; display:grid; grid-template-columns:34% 1fr; align-items:center; padding:8vh 4vw 3vh 3vw; gap:2vw; }
+  #elf .pic { display:flex; justify-content:center; } #elf .pic svg { height:80vh; width:auto; filter:drop-shadow(0 2vh 3vh rgba(0,0,0,.5)); animation:elfbob 4.5s ease-in-out infinite; transform-origin:50% 100%; }
+  #elf .arm { transform-origin:226px 214px; animation:elfwave 1.6s ease-in-out infinite; } #elf .bell { transform-origin:72px 70px; animation:elfswing 2s ease-in-out infinite; }
+  #elf .txt { display:flex; flex-direction:column; gap:2vh; min-width:0; }
+  #elf .greet { font-size:3.6vh; color:#ffd8a8; letter-spacing:.02em; }
+  #elf h1 { margin:0; font-size:min(10.5vh,6.2vw); font-weight:700; line-height:1.05; color:#fff; text-shadow:0 .6vh 0 #8b1d2c, 0 1.2vh 3vh rgba(0,0,0,.45); }
+  #elf .sleeps { align-self:flex-start; background:repeating-linear-gradient(135deg,#d6283b 0 2vh,#fff 2vh 4vh); border-radius:6vh; padding:.7vh; box-shadow:0 1vh 2.4vh rgba(0,0,0,.4); }
+  #elf .sleeps span { display:block; background:#7a1626; border-radius:5.4vh; padding:.9vh 2.4vw; font-size:4vh; font-weight:700; color:#fff; }
+  #elf .paper { background:#fff4d6; color:#3b2a1a; border-radius:1.2vh; padding:2.4vh 2.2vw; transform:rotate(-1.2deg); box-shadow:0 1.4vh 3vh rgba(0,0,0,.45); position:relative; max-width:62vw; }
+  #elf .paper:before { content:""; position:absolute; top:-1.6vh; left:50%; width:12vh; height:3.4vh; margin-left:-6vh; background:rgba(255,255,255,.55); transform:rotate(2deg); }
+  #elf .paper .note { font-size:4.4vh; line-height:1.25; font-weight:700; } #elf .paper .big { margin-top:1.2vh; font-size:2.7vh; font-style:italic; color:#7b6650; }
+  #elf .clue { background:rgba(255,255,255,.1); border:.4vh dashed #ffd43b; border-radius:2vh; padding:1.4vh 2vw; font-size:3.8vh; max-width:62vw; } #elf .clue b { color:#ffd43b; display:block; font-size:3vh; letter-spacing:.06em; text-transform:uppercase; margin-bottom:.6vh; }
+  #elf .msg { font-size:3.8vh; color:#ffe066; }
+  #elf.calm *, #elf.calm *:before { animation:none !important; }
+  @keyframes elffall { from { transform:translate3d(0,0,0); } to { transform:translate3d(var(--dx),112vh,0); } }
+  @keyframes elftwinkle { 0%,100% { opacity:.25; } 50% { opacity:1; } }
+  @keyframes elfglow { 0%,100% { opacity:.45; } 50% { opacity:1; } }
+  @keyframes elfbob { 0%,100% { transform:translateY(0) rotate(-1.2deg); } 50% { transform:translateY(-1.6vh) rotate(1.2deg); } }
+  @keyframes elfwave { 0%,100% { transform:rotate(-8deg); } 50% { transform:rotate(26deg); } }
+  @keyframes elfswing { 0%,100% { transform:rotate(-14deg); } 50% { transform:rotate(14deg); } }
 </style>
 </head>
 <body>
@@ -67,10 +100,12 @@
   <main id="people"></main>
   <footer><div id="counts"></div><div id="quote"></div></footer>
 </div>
+<div id="elf"></div>
 <div id="welcome"></div>
 <script>
 (function () {
   var DATA_URL = "/dash/{{ token }}/data", data = null, big = true, MODE = (location.search.match(/[?&]mode=(\w+)/) || [])[1] || "", welcomeKey = "";
+  var ELF_SVG = '<svg viewBox="-10 -24 320 454" aria-hidden="true"><ellipse cx="150" cy="418" rx="95" ry="9" fill="rgba(0,0,0,.35)"/><g><rect x="108" y="318" width="30" height="78" rx="12" fill="#2f9e44"/><rect x="108" y="352" width="30" height="12" fill="#fff"/><rect x="108" y="376" width="30" height="12" fill="#d6283b"/><rect x="162" y="318" width="30" height="78" rx="12" fill="#2f9e44"/><rect x="162" y="352" width="30" height="12" fill="#fff"/><rect x="162" y="376" width="30" height="12" fill="#d6283b"/><path d="M100 392 q-6 26 14 26 h26 q4 -20 -6 -26z" fill="#3b2a1a"/><path d="M100 392 q-22 -2 -18 -18 q10 6 22 4z" fill="#3b2a1a"/><path d="M200 392 q6 26 -14 26 h-26 q-4 -20 6 -26z" fill="#3b2a1a"/><path d="M200 392 q22 -2 18 -18 q-10 6 -22 4z" fill="#3b2a1a"/></g><path d="M92 330 q-6 -90 22 -128 h72 q28 38 22 128z" fill="#d6283b"/><rect x="88" y="318" width="124" height="22" rx="10" fill="#fff"/><rect x="96" y="276" width="108" height="14" fill="#2b2b2b"/><rect x="138" y="272" width="24" height="22" rx="4" fill="#ffd43b"/><rect x="144" y="278" width="12" height="10" rx="2" fill="#2b2b2b"/><circle cx="150" cy="238" r="6" fill="#fff"/><circle cx="150" cy="258" r="6" fill="#fff"/><path d="M118 202 q32 22 64 0 l-4 -14 h-56z" fill="#fff"/><g transform="translate(0 0)"><path d="M104 214 q-34 40 -22 88 l22 -4 q-6 -34 14 -62z" fill="#d6283b"/><circle cx="90" cy="304" r="13" fill="#ffd8b5"/></g><g class="arm"><path d="M196 214 q40 -6 56 -62 l-24 -12 q-10 40 -44 48z" fill="#d6283b"/><circle cx="244" cy="144" r="14" fill="#ffd8b5"/></g><path d="M62 118 q-24 -10 -34 -34 q26 0 42 18z" fill="#ffd8b5"/><path d="M238 118 q24 -10 34 -34 q-26 0 -42 18z" fill="#ffd8b5"/><circle cx="150" cy="128" r="84" fill="#ffd8b5"/><circle cx="102" cy="150" r="14" fill="#ff8787" opacity=".55"/><circle cx="198" cy="150" r="14" fill="#ff8787" opacity=".55"/><ellipse cx="118" cy="124" rx="10" ry="13" fill="#2b2b2b"/><ellipse cx="182" cy="124" rx="10" ry="13" fill="#2b2b2b"/><circle cx="121" cy="119" r="4" fill="#fff"/><circle cx="185" cy="119" r="4" fill="#fff"/><path d="M112 100 q8 -9 20 -4" stroke="#8b5a2b" stroke-width="4" fill="none" stroke-linecap="round"/><path d="M188 100 q-8 -9 -20 -4" stroke="#8b5a2b" stroke-width="4" fill="none" stroke-linecap="round"/><ellipse cx="150" cy="144" rx="9" ry="7" fill="#ff8787"/><path d="M112 166 q38 42 76 0 q-38 14 -76 0z" fill="#8b1d2c"/><path d="M126 172 q24 14 48 0 q-24 6 -48 0z" fill="#fff"/><path d="M60 108 q8 -76 78 -92 q60 -14 100 36 q6 30 -6 56 q-60 -34 -172 0z" fill="#d6283b"/><path d="M236 56 q42 -18 38 -52 q-2 -4 -10 0 q-4 26 -34 36z" fill="#d6283b"/><path d="M52 118 q96 -42 196 0 l-4 -24 q-94 -34 -188 0z" fill="#fff"/><circle cx="270" cy="6" r="14" fill="#fff"/><g class="bell"><circle cx="72" cy="76" r="11" fill="#ffd43b"/><path d="M66 78 h12" stroke="#b8860b" stroke-width="2"/></g></svg>';
   function $(id) { return document.getElementById(id); }
   function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
   function hm(d) { var h = d.getHours() % 12 || 12, m = d.getMinutes(); return h + ":" + (m < 10 ? "0" : "") + m + " " + (d.getHours() < 12 ? "AM" : "PM"); }
@@ -80,7 +115,7 @@
     var n = new Date(), h = n.getHours() % 12 || 12, m = n.getMinutes();
     $("clock").innerHTML = h + ":" + (m < 10 ? "0" : "") + m + "<small>" + (n.getHours() < 12 ? "AM" : "PM") + "</small>";
     $("date").textContent = DOW[n.getDay()] + ", " + MON[n.getMonth()] + " " + n.getDate();
-    if (data) { drawSchool(); if (data.welcome && new Date(data.welcome.until) <= n) { data.welcome = null; drawWelcome(); } }
+    if (data) { elfVisible(); drawSchool(); if (data.welcome && new Date(data.welcome.until) <= n) { data.welcome = null; drawWelcome(); } }
   }
   function hmIso(t) { var m = /T(\d\d):(\d\d)/.exec(t || ""); if (!m) { return ""; } var h = +m[1]; return (h % 12 || 12) + ":" + m[2] + " " + (h < 12 ? "AM" : "PM"); }
   function evening() { return data && data.mode === "evening"; }
@@ -201,7 +236,7 @@
     $("people").innerHTML = html || '<div class="none">Add people in Settings, TV dashboard.</div>';
     var q = data.quote;
     $("quote").innerHTML = q ? (q.label ? "<small>" + esc(q.label) + "</small>" : "") + "“" + esc(q.text) + "”" + (q.author ? "<span>— " + esc(q.author) + "</span>" : "") : "";
-    drawSchool(); drawWelcome();
+    drawSchool(); drawElf(); drawWelcome();
   }
 
   function drawWelcome() {
@@ -221,9 +256,47 @@
     box.className = "on";
   }
 
+
+  var elfKey = "", elfBuilt = false;
+  function buildElfScenery() {
+    if (elfBuilt) { return; }
+    elfBuilt = true;
+    var i, st = "", fl = "", bl = "";
+    for (i = 0; i < 46; i++) { st += '<i class="star" style="left:' + (Math.random() * 100).toFixed(1) + "%;top:" + (Math.random() * 62).toFixed(1) + "%;animation-delay:" + (Math.random() * 4).toFixed(1) + 's"></i>'; }
+    for (i = 0; i < 42; i++) {
+      var sz = (0.5 + Math.random() * 1.4).toFixed(2);
+      fl += '<i class="flake" style="left:' + (Math.random() * 100).toFixed(1) + "%;width:" + sz + "vh;height:" + sz + "vh;--dx:" + ((Math.random() * 14) - 7).toFixed(1) + "vw;animation-duration:" + (9 + Math.random() * 11).toFixed(1) + "s;animation-delay:-" + (Math.random() * 18).toFixed(1) + 's"></i>';
+    }
+    for (i = 0; i < 18; i++) { bl += '<i class="bulb"></i>'; }
+    $("elf").innerHTML = '<div class="stars">' + st + '</div><div class="lights">' + bl + '</div><div class="snow">' + fl + '</div><div class="scene"><div class="pic">' + ELF_SVG + '</div><div class="txt" id="elftxt"></div></div>';
+  }
+  function drawElf() {
+    var e = data && data.elf, box = $("elf");
+    if (!e) { box.className = ""; elfKey = ""; return; }
+    buildElfScenery();
+    var key = JSON.stringify(e);
+    if (key !== elfKey) {
+      elfKey = key;
+      var h = (e.greet ? '<div class="greet">' + esc(e.greet) + "</div>" : "") + "<h1>" + esc(e.title) + "</h1>" +
+        '<div class="sleeps"><span>' + esc(e.sleeps) + "</span></div>" +
+        '<div class="paper"><div class="note">' + esc(e.note) + "</div>" + (e.big ? '<div class="big">psst, big kids: ' + esc(e.big) + "</div>" : "") + "</div>" +
+        (e.clue ? '<div class="clue"><b>' + esc(e.name) + "'s clue</b>" + esc(e.clue) + "</div>" : "") +
+        (e.message ? '<div class="msg">' + esc(e.message) + "</div>" : "");
+      $("elftxt").innerHTML = h;
+    }
+    elfVisible();
+  }
+  function elfVisible() {
+    var e = data && data.elf, box = $("elf");
+    if (!e) { return; }
+    var on = true;
+    if (e.loop) { on = Math.floor(Date.now() / 1000) % (e.loop[0] + e.loop[1]) >= e.loop[0]; }     // weekdays: the dashboard, then the elf, over and over
+    box.className = (on ? "on" : "") + (e.calm ? " calm" : "");
+  }
+
   function load() {
     var x = new XMLHttpRequest();
-    x.open("GET", DATA_URL + "?t=" + Date.now() + (MODE ? "&mode=" + MODE : ""));
+    x.open("GET", DATA_URL + "?t=" + Date.now() + (MODE ? "&mode=" + MODE : "") + (/[?&]elf=1/.test(location.search) ? "&elf=1" : ""));
     x.timeout = 25000;
     x.onload = function () { if (x.status === 200) { try { data = JSON.parse(x.responseText); draw(); } catch (e) {} } };
     x.send();

@@ -9,7 +9,7 @@ import time
 from datetime import datetime, timedelta
 
 from synchub import settings
-from synchub.dashboard import config, school
+from synchub.dashboard import config, elf, school
 from synchub.tv import orchestrator
 from synchub.tv.devices import DeviceError
 
@@ -220,6 +220,8 @@ def in_window(now, mode="morning"):
     start_m, end_m = window_of(mode)
     minute = now.hour * 60 + now.minute
     chosen = config.days() if mode == "morning" else config.eve_days()
+    if mode == "morning" and elf.active(now.date()):
+        chosen = config.DAYS                           # in the elf season the morning screen opens every day, weekends too
     return config.DAYS[now.weekday()] in chosen and start_m <= minute < end_m
 
 

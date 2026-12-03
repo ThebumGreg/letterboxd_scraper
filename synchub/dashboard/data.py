@@ -5,7 +5,7 @@ import time
 from datetime import timedelta
 
 from synchub import settings
-from synchub.dashboard import calendars, config, quote, school, show, weather, welcome
+from synchub.dashboard import calendars, config, elf, quote, school, show, weather, welcome
 
 logger = logging.getLogger(__name__)
 
@@ -47,21 +47,21 @@ KEEP_SECONDS = 15
 NEW_COUNT, NEW_DAYS = 2, 30         # the "What's new" box between the time and the weather: this many posters, from this many days back
 
 
-def cached(mode=None):
+def cached(mode=None, elf_preview=False):
     """The page's answer, reused for a few seconds: several screens (and a browser tab) ask every 30 seconds, and working it out reads calendars and the weather.
     One lock per mode: a slow calendar for one mode does not hold up the other, and each mode keeps its own answer."""
     from synchub import db
     from synchub.library import cache
     with db.connection() as conn:
         gen = cache.generation(conn)                       # any setting change (people, ZIP, school days, who has left) shows at once
-    key = (db.DB_FILE, mode)
+    key = (db.DB_FILE, mode, elf_preview)
     with _lock:
         key_lock = _key_locks.setdefault(key, threading.Lock())
     with key_lock:                                         # one request works it out; the others wait and take the same answer
         held = _last.get(key)
         if held and held[1] == gen and time.monotonic() - held[0] < KEEP_SECONDS:
             return held[2]
-        answer = build(mode=mode)
+        answer = build(mode=mode, elf_preview=elf_preview)
         _last[key] = (time.monotonic(), gen, answer)
         return answer
 
@@ -80,7 +80,7 @@ def whats_new():
         return []
 
 
-def build(now=None, mode=None):
+def build(now=None, mode=None, elf_preview=False):
     now = now or config.now()
     start, end = config.window()
     mode = mode if mode in show.MODES else show.current_mode(now)
@@ -94,7 +94,12 @@ def build(now=None, mode=None):
            "all_left": school.all_left(now) if mode == "morning" else False,
            "people": [person(p, now, mode) for p in config.people()],
            "new": whats_new(),
-           "welcome": None}
+           "welcome": None, "elf": None}
+    try:
+        if mode == "morning":
+            out["elf"] = elf.page(now, config.people(), force=elf_preview)
+    except Exception as exc:
+        logger.warning(f"[dashboard] the elf screen could not be made: {exc.__class__.__name__}: {exc}")
     try:
         out["welcome"] = welcome.page(now, w)
     except Exception as exc:

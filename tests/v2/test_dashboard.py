@@ -926,7 +926,7 @@ def test_a_calendar_is_parsed_once_however_many_times_it_is_asked(monkeypatch):
 
 def test_the_page_answer_is_reused_for_a_few_seconds_and_a_setting_change_shows_at_once(v2, monkeypatch):
     built = []
-    monkeypatch.setattr(data, "build", lambda now=None, mode=None: built.append(1) or {"n": len(built)})
+    monkeypatch.setattr(data, "build", lambda now=None, mode=None, elf_preview=False: built.append(1) or {"n": len(built)})
     data._last.clear()
     assert data.cached() == data.cached() == {"n": 1} and len(built) == 1
     settings.set_value("dash_zip", "90210")
@@ -1020,3 +1020,47 @@ def test_the_screensaver_stays_alone_when_the_switch_is_off(tv):
     settings.set_value("dash_screensaver_off", "0")
     show.tick(at(2026, 11, 9, 6, 31))
     assert not hasattr(tv, "ss")
+
+
+# ------------------------------------------------------------------ the Elf on the Shelf screen
+def test_the_elf_settings_are_checked():
+    assert validate_setting("dash_elf_start", "2026-12-03") == (True, "2026-12-03") and not validate_setting("dash_elf_end", "12/24")[0]
+    assert validate_setting("dash_elf_name", "  Billy   Bob ") == (True, "Billy Bob") and not validate_setting("dash_elf_msg", "<b>hi</b>")[0]
+    assert not validate_setting("dash_elf_seconds", "5")[0] and validate_setting("dash_elf_dash_seconds", "0")[0]
+
+
+def test_the_elf_is_only_on_in_the_season_and_counts_the_sleeps(v2):
+    from synchub.dashboard import elf
+    assert elf.page(at(2026, 12, 3)) is None                                         # switched off
+    settings.set_value("dash_elf_on", "1")
+    assert elf.page(at(2026, 12, 2)) is None and elf.page(at(2026, 12, 26)) is None  # before and after the season
+    first = elf.page(at(2026, 12, 3), [{"name": "Sam", "kind": "school"}, {"name": "Greg", "kind": "calendar"}])
+    assert first["title"] == "Billy Bob has arrived!" and first["sleeps"] == "22 sleeps until Christmas" and first["greet"] == "Good morning, Sam!"
+    assert elf.page(at(2026, 12, 4))["title"] == "Good morning! Billy Bob is back!"
+    assert elf.page(at(2026, 12, 24))["sleeps"] == "Santa comes tonight!" and elf.page(at(2026, 12, 25))["christmas"] is True
+    assert elf.page(at(2026, 12, 3))["note"] != elf.page(at(2026, 12, 4))["note"]       # a different note each day
+
+
+def test_the_elf_loops_on_weekdays_and_stays_up_on_weekends(v2):
+    from synchub.dashboard import elf
+    settings.set_value("dash_elf_on", "1")
+    assert elf.page(at(2026, 12, 4))["loop"] == [180, 120]                           # a Friday
+    assert elf.page(at(2026, 12, 5))["loop"] is None                                 # a Saturday
+    settings.set_value("dash_elf_dash_seconds", "0")
+    assert elf.page(at(2026, 12, 4))["loop"] is None
+    assert elf.page(at(2026, 12, 4), force=True) and elf.page(at(2026, 11, 1), force=True)
+
+
+def test_the_morning_screen_opens_on_weekends_in_the_elf_season(v2):
+    settings.set_value("dash_enabled", "1")
+    assert not show.in_window(at(2026, 12, 5, 7, 0))                                 # a Saturday
+    settings.set_value("dash_elf_on", "1")
+    assert show.in_window(at(2026, 12, 5, 7, 0)) and not show.in_window(at(2026, 12, 5, 9, 0))
+    assert not show.in_window(at(2027, 1, 9, 7, 0))                                  # the season is over
+
+
+def test_the_data_carries_the_elf_only_for_the_morning_screen(v2):
+    settings.set_value("dash_elf_on", "1")
+    assert data.build(at(2026, 12, 4, 7, 0), mode="morning")["elf"]["name"] == "Billy Bob"
+    assert data.build(at(2026, 12, 4, 7, 0), mode="evening")["elf"] is None
+    assert data.build(at(2026, 12, 4, 7, 0), mode="morning", elf_preview=True)["elf"]
