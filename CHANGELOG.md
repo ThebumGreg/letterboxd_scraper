@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.14
+
+Update SyncHub only (the workers are unchanged). No migration. Nothing changes until you switch the elf on in Settings > TV dashboard > Elf on the Shelf.
+
+- **Elf on the Shelf morning screen.** During the season (first morning to Christmas Eve, then one Christmas morning message) the TV page can show a full-screen elf scene: the elf's name (Billy Bob by default), "N sleeps until Christmas", a note for the little ones with a second line for the big kids, an optional clue ("where is the elf?") and an extra line, with snow, twinkling lights and a waving elf. Weekdays alternate the dashboard (180 s) and the elf (120 s); weekends keep the elf up. In the season the morning screen opens every day, weekends too. Calm mode turns the animation off. Drawn by SyncHub, nothing loaded from the internet. `?elf=1` on the TV page previews it any day.
+
 ## 1.9.13
 
 Tidy-up only: nothing you can see or use changes. Update SyncHub; the workers only need it if you want them to show the same number. No migration.

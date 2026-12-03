@@ -7,7 +7,7 @@ _SWITCH_KEYS = {
     "payload_logging_enabled", "backup_slim", "dvr_enabled", "dvr_counts_as_library", "versions_on", "hide_source", "variant_stereo", "clean_names", "naming_tmdb_ids", "size_policy", "tv_size_policy", "gpu_encoding", "preview_auto", "quality_scan_library", "quality_paused", "ctest_before_convert", "quality_damage_pass", "quality_check_first", "quality_after_convert", "log_service_jellyfin", "log_service_radarr", "log_service_sonarr",
     "log_service_tmdb", "log_service_dynu", "protect_enabled", "protect_verify_tls",
     "dash_enabled", "dash_close_when_left", "dash_skip_busy", "dash_sleep_after", "dash_quote_on", "unifi_net_verify_tls",
-    "dash_welcome_on", "dash_welcome_quiet_on", "dash_welcome_wake", "dash_welcome_details", "dash_eve_on", "dash_new_on", "dash_screensaver_off", "ctest_keep_clips",
+    "dash_welcome_on", "dash_welcome_quiet_on", "dash_welcome_wake", "dash_welcome_details", "dash_eve_on", "dash_new_on", "dash_screensaver_off", "ctest_keep_clips", "dash_elf_on", "dash_elf_calm",
 }
 _INT_RANGES = {
     "scraper_interval_hours": (0, 8760), "letterboxd_interval_hours": (0, 8760), "serializd_interval_hours": (0, 8760),
@@ -16,7 +16,7 @@ _INT_RANGES = {
     "radarr_quality_profile_id": (1, 1_000_000), "sonarr_quality_profile_id": (1, 1_000_000),
     "payload_retention_limit": (1, 100_000), "metadata_refresh_hours": (1, 8760), "queue_poll_seconds": (0, 3600), "dvr_poll_seconds": (0, 86400),
     "library_tail_seconds": (5, 600), "jellyfin_events_keep_days": (0, 36500), "notify_history_keep_days": (0, 36500), "ddns_interval_minutes": (1, 60), "access_session_days": (1, 365), "backup_keep": (0, 365), "premigrate_keep": (1, 50), "radarr_max_in_progress": (1, 500), "sonarr_max_in_progress": (1, 500), "request_gap_minutes": (1, 1440), "request_daily_max": (0, 1000), "logs_keep_days": (0, 36500), "job_logs_keep_days": (0, 36500), "size_crf": (14, 35), "trust_after": (1, 50), "preview_seconds": (30, 60), "preview_keep_days": (1, 365), "originals_retention_days": (0, 3650), "variant_height": (240, 2160), "variant_crf": (14, 35), "variant_maxrate_kbps": (500, 100000), "variant_audio_kbps": (64, 640),
-    "library_default_profile": (1, 1_000_000), "quality_samples": (1, 24), "ctest_clips": (2, 8), "ctest_seconds": (10, 30), "ctest_margin": (0, 30), "max_queued_conversions": (0, 500), "quality_slice_seconds": (10, 120), "quality_flag_below": (1, 100), "quality_min_height": (0, 4320), "dash_presence_grace": (1, 30), "dash_welcome_seconds": (20, 900), "dash_welcome_away": (1, 240), "dash_welcome_gap": (0, 720),
+    "library_default_profile": (1, 1_000_000), "quality_samples": (1, 24), "ctest_clips": (2, 8), "ctest_seconds": (10, 30), "ctest_margin": (0, 30), "max_queued_conversions": (0, 500), "quality_slice_seconds": (10, 120), "quality_flag_below": (1, 100), "quality_min_height": (0, 4320), "dash_presence_grace": (1, 30), "dash_welcome_seconds": (20, 900), "dash_welcome_away": (1, 240), "dash_welcome_gap": (0, 720), "dash_elf_dash_seconds": (0, 3600), "dash_elf_seconds": (20, 3600),
 }
 _FLOAT_KEYS = {"cap_mbps_2160", "cap_mbps_1080", "cap_mbps_720", "cap_mbps_sd", "tv_cap_share", "size_trigger_factor", "trigger_mbps_2160", "trigger_mbps_1080", "trigger_mbps_720", "trigger_mbps_sd", "safety_gb_2160", "safety_gb_1080", "variant_min_gb", "request_delay_min", "request_delay_max", "user_delay_min", "user_delay_max", "movie_max_gb", "movie_target_gb", "tv_max_gb_per_hour", "tv_target_gb_per_hour"}
 _URL_KEYS = {"jellyfin_url", "radarr_url", "sonarr_url", "synchub_url", "public_url"}
@@ -131,6 +131,19 @@ def validate_setting(key, value):
     if key in ("dash_days", "dash_eve_days"):
         days = [d for d in ("mon", "tue", "wed", "thu", "fri", "sat", "sun") if d in value.split(",")]
         return True, ",".join(days)
+
+    if key in ("dash_elf_name", "dash_elf_msg", "dash_elf_clue"):          # short free text for the TV; no markup, one line
+        text = " ".join(value.split())
+        limit = 40 if key == "dash_elf_name" else 200
+        return (True, text) if len(text) <= limit and "<" not in text and ">" not in text else (False, f"{key} is plain text up to {limit} characters.")
+
+    if key in ("dash_elf_start", "dash_elf_end"):
+        from datetime import date
+        try:
+            date.fromisoformat(value)
+        except ValueError:
+            return False, f"{key} is a date like 2026-12-03."
+        return True, value
 
     if key == "dash_zip":
         import re

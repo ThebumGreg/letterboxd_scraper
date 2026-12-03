@@ -70,6 +70,16 @@ When someone's phone joins the home Wi-Fi after being away, the TV shows a full-
 
 A Google TV's screensaver (Ambient mode) would otherwise start about a minute after the page opens, and SyncHub would have to leave it and open the page again (a flicker). So while a dashboard page is on the TV, SyncHub turns the screensaver off over ADB (the secure settings `screensaver_enabled`, `screensaver_activate_on_sleep` and `screensaver_activate_on_dock`), remembers what they were and puts them back when the page closes. If nothing is on screen it puts them back at the next minute, so they are never left off. Settings > TV dashboard > Screen has the switch (on by default). Some TVs keep the Ambient mode setting elsewhere; if the screensaver still starts, the TV's log shows the values read, and the older "open the page again" fallback still works.
 
+## The Elf on the Shelf screen
+
+Settings > TV dashboard > **Elf on the Shelf**. Switch it on, set the elf's name and the season dates (first morning to Christmas Eve). While it is on:
+
+- The morning screen opens **every day** in the season (weekends too), in the same window as the morning screen.
+- **Weekdays:** the page alternates the dashboard (default 180 seconds) and a full-screen elf scene (120 seconds). **Weekends**, or when the dashboard time is 0, the elf stays up the whole time.
+- The elf scene shows a greeting to the students, the elf's name, "N sleeps until Christmas", a paper note for the little ones with a small "psst, big kids" line, the day's clue and an extra line if you typed them. A different note each day; Christmas Eve and Christmas morning have their own.
+- Snow, twinkling lights and a waving elf are CSS only. **Calm mode** turns them off for a slow TV browser.
+- `/dash/<token>?elf=1` previews it in a browser any day, whether or not it is switched on.
+
 ## What's new
 
 One or two posters, in a box between the time and the weather, of what was added to the Jellyfin library in the last 30 days (a show counts when its newest episode arrived). It shows on the morning and the evening screen, and not at all when nothing is new. Settings > TV dashboard > **What's new** turns it off. Posters come from SyncHub's own poster cache, so nothing is loaded from the internet.

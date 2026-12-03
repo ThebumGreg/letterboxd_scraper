@@ -189,4 +189,27 @@
             <div class="small mt-2" id="welcomeLog"></div>
         </div>
     </details>
+
+    <!-- 6. Elf on the Shelf -->
+    <details class="dash-sec">
+        <summary>Elf on the Shelf</summary>
+        <div class="dash-body">
+            <p class="small text-body-secondary">A full-screen elf scene on the morning screen during the season: the elf's name, "N sleeps until Christmas", a note for the little ones with a second line for the big kids, snow and twinkling lights. On weekdays the TV alternates between the dashboard and the elf; on weekends (and when the dashboard time is 0) the elf stays up the whole time. In the season the morning screen opens every day, weekends too. Christmas Eve and Christmas morning have their own message. It is drawn by SyncHub and loads nothing from the internet.</p>
+            {{ switch('dash_elf_on', 'Show the elf on the morning screen', settings.dash_elf_on, dims='#dashElf', dims_when='unchecked') }}
+            <div id="dashElf">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-4"><label for="dash_elf_name" class="form-label">Elf's name</label><input type="text" maxlength="40" class="form-control" id="dash_elf_name" name="dash_elf_name" value="{{ settings.dash_elf_name }}"></div>
+                    <div class="col-6 col-md-4"><label for="dash_elf_start" class="form-label">First morning</label><input type="date" class="form-control" id="dash_elf_start" name="dash_elf_start" value="{{ settings.dash_elf_start }}"></div>
+                    <div class="col-6 col-md-4"><label for="dash_elf_end" class="form-label">Last day (Christmas Eve)</label><input type="date" class="form-control" id="dash_elf_end" name="dash_elf_end" value="{{ settings.dash_elf_end }}"></div>
+                    <div class="col-6 col-md-4"><label for="dash_elf_dash_seconds" class="form-label">Dashboard for (seconds, weekdays)</label><input type="number" min="0" max="3600" class="form-control" id="dash_elf_dash_seconds" name="dash_elf_dash_seconds" value="{{ settings.dash_elf_dash_seconds }}"></div>
+                    <div class="col-6 col-md-4"><label for="dash_elf_seconds" class="form-label">Elf for (seconds)</label><input type="number" min="20" max="3600" class="form-control" id="dash_elf_seconds" name="dash_elf_seconds" value="{{ settings.dash_elf_seconds }}"></div>
+                    <div class="col-12"><div class="form-text">Dashboard 0 means the elf stays up all morning.</div></div>
+                    <div class="col-md-6"><label for="dash_elf_clue" class="form-label">Today's clue (where is the elf?)</label><input type="text" maxlength="200" class="form-control" id="dash_elf_clue" name="dash_elf_clue" value="{{ settings.dash_elf_clue }}" placeholder="Look where the cold milk lives."></div>
+                    <div class="col-md-6"><label for="dash_elf_msg" class="form-label">Extra line (anything: "Breakfast is waffles!")</label><input type="text" maxlength="200" class="form-control" id="dash_elf_msg" name="dash_elf_msg" value="{{ settings.dash_elf_msg }}"></div>
+                </div>
+                {{ switch('dash_elf_calm', 'Calm mode: no snow or twinkling (for a slow TV browser)', settings.dash_elf_calm) }}
+                <div class="small">Preview in a browser: <a href="{{ dash_url }}?elf=1" target="_blank" rel="noopener">elf screen</a> (works any day, even when switched off; save first to see new settings).</div>
+            </div>
+        </div>
+    </details>
 </div>
