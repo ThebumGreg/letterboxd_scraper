@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.9.15
+
+Nothing changes in SyncHub or the workers; only how the tests run on GitHub. No migration.
+
+- **Tests run in parallel.** The full suite (about 2,500 tests) now runs on all of the CI machine's cores (`pytest-xdist`, one test file stays together on one worker), about 4 minutes instead of 12. Same tests, same checks. Locally `python -m pytest -n auto --dist loadfile` does the same; plain `python -m pytest` still works.
+
 ## 1.9.14
 
 Update SyncHub only (the workers are unchanged). No migration. Nothing changes until you switch the elf on in Settings > TV dashboard > Elf on the Shelf.
