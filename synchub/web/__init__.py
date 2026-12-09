@@ -293,8 +293,8 @@ def create_app(start_scheduler=False, csrf=True):
     if csrf:
         csrf.exempt(app.view_functions["api_webhook"])
         for name, view in app.view_functions.items():
-            if name.startswith("worker_api_"):
-                csrf.exempt(view)                     # agents have no browser session; they send their own token
+            if name.startswith("worker_api_") or name == "dash_elf_save":
+                csrf.exempt(view)                     # agents have no browser session; they send their own token. The parents' elf page has no session either: its address is the secret
 
     app.config["SCHEDULER_OFF"] = os.getenv("SYNCHUB_SCHEDULER") == "0"
     if start_scheduler and app.config["SCHEDULER_OFF"]:

@@ -49,7 +49,7 @@ DEFAULTS = {
     "dash_welcome_on": "0", "dash_welcome_seconds": "120", "dash_welcome_away": "15", "dash_welcome_gap": "60", "dash_welcome_quiet_on": "1", "dash_welcome_quiet_from": "22:00", "dash_welcome_quiet_to": "06:00",
     "dash_welcome_wake": "1", "dash_welcome_details": "1",
     # the Elf on the Shelf morning screen (plans/elf-morning-welcome-plan.md)
-    "dash_elf_on": "0", "dash_elf_name": "Billy Bob", "dash_elf_start": "2026-12-03", "dash_elf_end": "2026-12-24", "dash_elf_dash_seconds": "180", "dash_elf_seconds": "120", "dash_elf_msg": "", "dash_elf_clue": "", "dash_elf_calm": "0",
+    "dash_elf_on": "0", "dash_elf_name": "Billy Bob", "dash_elf_start": "2026-12-03", "dash_elf_end": "2026-12-24", "dash_elf_dash_seconds": "180", "dash_elf_seconds": "120", "dash_elf_msg": "", "dash_elf_clue": "", "dash_elf_calm": "0", "dash_elf_wk_start": "07:30", "dash_elf_wk_end": "09:30", "dash_elf_idea_time": "21:00", "dash_elf_rescue_time": "06:00",
     "dash_new_on": "1", "dash_screensaver_off": "1", "dash_eve_on": "0", "dash_eve_start": "20:00", "dash_eve_end": "22:00", "dash_eve_days": "sun,mon,tue,wed,thu", "dash_quote_source": "quote",
     "unifi_net_host": "", "unifi_net_verify_tls": "0",
     # quality checks (docs/QUALITY.md): how many slices of a film a worker samples, how long each is, the score under which a film is flagged, whether new downloads are

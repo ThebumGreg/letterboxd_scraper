@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.16
+
+Update SyncHub only (the workers are unchanged). No migration. Nothing changes unless the elf is switched on (Settings > TV dashboard > Elf on the Shelf).
+
+- **Parents' page for the elf.** A private page made for a phone (`/dash/elf/<secret>`, linked from the Elf section; no login, its own secret, not the TV page's). It has: tonight's hiding idea (about 30 built in, with how much effort each is, and an "Another idea" button), the scene for the next morning (hiding, the reindeer were here, Santa is coming with the days to go, at the North Pole, or resting today for the morning you forgot to move him), a clue and an extra line for the kids, a "has moved" button, the weekend hours and a preview link. What you set is for one morning only: one made before noon is for that day, one made later for the next, and the day after the screen goes back to the normal elf.
+- **A sleepy elf and scene titles on the TV.** Each scene has its own title and note (and a line for the big kids); "resting" shows a sleeping elf with floating Zs.
+- **Weekend hours.** In the season Saturday and Sunday use their own hours (default 7:30 to 9:30), set on the parents' page or in Settings.
+- **Two notices, only for people who switch them on** (their own Notifications page, "Elf on the Shelf", off until chosen): the evening hiding idea (9 pm by default, with a link to the parents' page when a public or SyncHub address is set) and a 6 am nudge when he has not been moved or given a clue for today. Both go out once a day, only inside the season.
+- The two old clue and extra-line boxes in Settings are gone; the parents' page sets them.
+
 ## 1.9.15
 
 Update SyncHub; the workers only need it if you want them to show the same number. No migration.

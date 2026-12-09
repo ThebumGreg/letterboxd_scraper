@@ -357,7 +357,7 @@ def register(app):
             request_status = automation.request_status(conn)
             worker_list = [{"id": w["id"], "name": w["name"]} for w in workers.list_all(conn) if not w["revoked"]]
         values = {**settings.DEFAULTS, **settings.get_all()}
-        from synchub.dashboard import config as dash_config
+        from synchub.dashboard import config as dash_config, elf as elf_module
         dash_tvs = []
         try:
             from synchub.tv import runtime
@@ -367,7 +367,7 @@ def register(app):
         in_docker = os.getenv("SYNCHUB_IN_DOCKER") == "1"
         return render_template("settings.html", settings=values, profiles=profile_list, relay_workers=worker_list, webhook_status=webhooks.status_for_all(), suggested_synchub_url=request.host_url.rstrip("/"),
                                local_addresses=backup.addresses_on_this_machine(values) if in_docker else [], last_backup=backup.latest(), backup_folder=backup.describe_folder(), request_status=request_status, notify=dispatch.state(),
-                               dash_tvs=dash_tvs, dash_url=f"/dash/{dash_config.token()}", now_label=dash_config.now().tzname() or "server time")
+                               dash_tvs=dash_tvs, dash_url=f"/dash/{dash_config.token()}", dash_elf_url=f"/dash/elf/{elf_module.token()}", now_label=dash_config.now().tzname() or "server time")
 
     @app.route("/payloads")
     def payloads_page():

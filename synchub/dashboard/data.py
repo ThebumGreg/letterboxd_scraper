@@ -82,8 +82,8 @@ def whats_new():
 
 def build(now=None, mode=None, elf_preview=False):
     now = now or config.now()
-    start, end = config.window()
     mode = mode if mode in show.MODES else show.current_mode(now)
+    start, end = show.window_of(mode, now)
     day = now.date() + timedelta(days=1) if mode == "evening" else now.date()
     w = with_extras(weather.get(), day)
     out = {"now": now.isoformat(), "mode": mode, "metric": config.metric(), "window": {"start": start, "end": end},

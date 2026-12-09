@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>{{ name }} - parents</title>
+<style>
+  :root { --bg:#0b0e14; --card:#141a24; --line:#232c3b; --text:#eef2f8; --dim:#93a1b8; --red:#d6283b; --green:#2f9e44; --gold:#ffd43b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.4; padding:16px; padding-bottom:40px; }
+  main { max-width:520px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+  h1 { margin:6px 0 0; font-size:26px; } h1 span { color:var(--red); }
+  h2 { margin:0 0 6px; font-size:13px; letter-spacing:.07em; text-transform:uppercase; color:var(--dim); font-weight:600; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .sub { color:var(--dim); font-size:14px; margin:0; } .small { font-size:13px; color:var(--dim); }
+  .idea { font-size:19px; margin:0 0 4px; } .tag { display:inline-block; font-size:12px; color:var(--gold); border:1px solid var(--gold); border-radius:20px; padding:1px 8px; margin-left:6px; vertical-align:middle; }
+  label { display:block; font-size:14px; color:var(--dim); margin:12px 0 4px; }
+  input[type=text], input[type=time] { width:100%; background:#0f141d; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:12px; font-size:17px; }
+  .scenes { display:grid; gap:8px; margin-top:6px; }
+  .scenes input { position:absolute; opacity:0; } .scenes label { margin:0; padding:12px 14px; border:1px solid var(--line); border-radius:12px; color:var(--text); font-size:16px; cursor:pointer; background:#0f141d; }
+  .scenes input:checked + label { border-color:var(--red); background:#2a1218; box-shadow:0 0 0 1px var(--red) inset; }
+  button { width:100%; border:0; border-radius:12px; padding:14px; font-size:17px; font-weight:600; color:#fff; background:var(--red); cursor:pointer; margin-top:12px; }
+  button.green { background:var(--green); } button.quiet { background:#232c3b; font-weight:500; }
+  .ok { background:#10301c; border:1px solid var(--green); color:#b2f2bb; border-radius:12px; padding:10px 14px; } .bad { background:#3b1414; border:1px solid #ff6b6b; color:#ffc9c9; border-radius:12px; padding:10px 14px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:10px; } a { color:#74c0fc; }
+  details summary { cursor:pointer; color:var(--dim); font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎄 <span>{{ name }}</span> the elf</h1>
+  <p class="sub">For the grown-ups (and trusted helpers). What you set here is for <b>{{ morning.strftime("%A") }} morning</b>'s screen only.</p>
+  {% if saved %}<div class="ok">Saved{% if saved == "moved" %}: {{ name }} is marked as moved{% elif saved == "idea" %}: here is another idea{% endif %}.</div>{% endif %}
+  {% if error %}<div class="bad">{{ error }}</div>{% endif %}
+  {% if not season_on %}<div class="bad">The elf screen is off for {{ morning.strftime("%A, %B %-d") }} (outside the season, or switched off in Settings), so this will not show on the TV.</div>{% endif %}
+
+  <section class="card">
+    <h2>Tonight's hiding idea</h2>
+    <p class="idea">{{ idea }}<span class="tag">{{ effort }}</span></p>
+    <form method="post"><input type="hidden" name="action" value="idea"><button class="quiet" type="submit">Another idea</button></form>
+  </section>
+
+  <form method="post" class="card">
+    <input type="hidden" name="action" value="screen">
+    <h2>The screen {{ morning.strftime("%A") }} morning</h2>
+    <div class="scenes">
+      {% for code, label in scenes.items() %}
+      <div><input type="radio" id="s_{{ code }}" name="scene" value="{{ code }}" {% if code == scene %}checked{% endif %}><label for="s_{{ code }}">{{ label }}</label></div>
+      {% endfor %}
+    </div>
+    <label for="clue">Clue (where is {{ name }}?)</label>
+    <input type="text" id="clue" name="clue" maxlength="200" value="{{ clue }}" placeholder="Look where the cold milk lives." autocomplete="off">
+    <label for="message">An extra line for the kids</label>
+    <input type="text" id="message" name="message" maxlength="200" value="{{ message }}" placeholder="Breakfast is waffles!" autocomplete="off">
+    <button type="submit">Save for the TV</button>
+    <p class="small">Leave the clue empty for no clue. This is for one morning: the next day the screen goes back to the normal elf.</p>
+  </form>
+
+  <section class="card">
+    <h2>Moved him?</h2>
+    <p class="sub">{% if moved %}He is moved for {{ morning.strftime("%A") }}.{% else %}Press when you have moved him (or if you forgot, choose "Resting today" above).{% endif %} The 6 am nudge is only sent when this is not done.</p>
+    <form method="post"><input type="hidden" name="action" value="moved"><button class="green" type="submit">{{ name }} has moved</button></form>
+  </section>
+
+  <section class="card">
+    <details>
+      <summary>Weekend hours and preview</summary>
+      <form method="post">
+        <input type="hidden" name="action" value="weekend">
+        <div class="row"><div><label for="ws">Saturday and Sunday from</label><input type="time" id="ws" name="dash_elf_wk_start" value="{{ wk_start }}"></div>
+        <div><label for="we">until</label><input type="time" id="we" name="dash_elf_wk_end" value="{{ wk_end }}"></div></div>
+        <button class="quiet" type="submit">Save weekend hours</button>
+      </form>
+      <p class="small"><a href="{{ preview }}">Preview the TV screen on this phone</a> (shows what is saved).</p>
+    </details>
+  </section>
+</main>
+</body>
+</html>
