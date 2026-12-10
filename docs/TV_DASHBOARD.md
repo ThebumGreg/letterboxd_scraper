@@ -80,6 +80,14 @@ Settings > TV dashboard > **Elf on the Shelf**. Switch it on, set the elf's name
 - Snow, twinkling lights and a waving elf are CSS only. **Calm mode** turns them off for a slow TV browser.
 - `/dash/<token>?elf=1` previews it in a browser any day, whether or not it is switched on.
 
+**Parents' page.** The link is under the Elf section in Settings (`/dash/elf/<secret>`, its own secret, no login; anyone with the address can change the elf's text, so keep it private). On a phone it gives:
+- **Tonight's hiding idea**, about 30 built in with how much effort each is, and *Another idea*.
+- **The scene** for the next morning: *Hiding* (the normal elf), *The reindeer were here*, *Santa is coming* ("N more sleeps"), *At the North Pole* or *Resting today* (a sleeping elf, for the morning you forgot to move him), a **clue** and an **extra line**. A change made before noon is for that day, one made later is for tomorrow, and after that morning the screen is back to normal.
+- **Has moved**: a press since noon yesterday (or anything saved for today) tells the 6 am nudge he is moved.
+- **Weekend hours**: Saturday and Sunday use their own hours in the season (default 7:30 to 9:30), instead of the morning screen's.
+
+**Notices.** Two events under each person's own Notifications page, off until chosen: *Elf on the Shelf: tonight's hiding idea* (evening, 9 pm by default) and *he has not been moved yet* (6 am by default, only if nothing was set or pressed for today). Each goes once a day, inside the season, and carries a link to the parents' page when the Public HTTPS or SyncHub address is set. They use whatever delivery method the person has (Pushover, phone or browser push).
+
 ## What's new
 
 One or two posters, in a box between the time and the weather, of what was added to the Jellyfin library in the last 30 days (a show counts when its newest episode arrived). It shows on the morning and the evening screen, and not at all when nothing is new. Settings > TV dashboard > **What's new** turns it off. Posters come from SyncHub's own poster cache, so nothing is loaded from the internet.

@@ -124,7 +124,7 @@ def validate_setting(key, value):
         from synchub.dashboard import config
         return config.clean_countdowns(value)
 
-    if key in ("dash_start", "dash_end", "dash_presence_from", "dash_eve_start", "dash_eve_end", "dash_welcome_quiet_from", "dash_welcome_quiet_to"):
+    if key in ("dash_start", "dash_end", "dash_presence_from", "dash_eve_start", "dash_eve_end", "dash_welcome_quiet_from", "dash_welcome_quiet_to", "dash_elf_wk_start", "dash_elf_wk_end", "dash_elf_idea_time", "dash_elf_rescue_time"):
         import re
         return (True, value) if re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value) else (False, f"{key} is a time like 06:30.")
 

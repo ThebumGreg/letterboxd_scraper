@@ -188,6 +188,20 @@ register(EventType(
     expires_hours=24, default_on=False,
 ))
 register(EventType(
+    "elf_idea", "Elf on the Shelf: tonight's hiding idea", USER,
+    render=lambda p: Message(f"Time to move {p.get('name') or 'the elf'}!", f"Tonight's idea: {p.get('idea') or 'a new hiding spot'} ({p.get('effort') or 'easy'}). Tap to set tomorrow's clue.",
+                             url=p.get("url"), url_title="Open the elf page" if p.get("url") else None, priority=-1, ttl_seconds=10 * 3600),
+    description="In the Elf on the Shelf season, a hiding idea in the evening (9 pm by default) with a link to the parents' page for the clue. Only for the people who switch it on.",
+    expires_hours=10, default_on=False,
+))
+register(EventType(
+    "elf_rescue", "Elf on the Shelf: he has not been moved yet", USER,
+    render=lambda p: Message(f"{p.get('name') or 'The elf'} has not moved!", "Nobody has moved him yet. Move him now, or open the elf page and choose 'Resting today' so the kids get a story.",
+                             url=p.get("url"), url_title="Open the elf page" if p.get("url") else None, priority=1, ttl_seconds=3 * 3600),
+    description="In the Elf on the Shelf season, early in the morning (6 am by default) when the elf has not been moved or given a clue for today. Only for the people who switch it on.",
+    expires_hours=3, default_on=False,
+))
+register(EventType(
     "digest", "Summary of several notices", USER,
     render=lambda p: Message(f"SyncHub: {p.get('count', 0)} updates", p.get("text") or "", ttl_seconds=86400),
     expires_hours=48, configurable=False,

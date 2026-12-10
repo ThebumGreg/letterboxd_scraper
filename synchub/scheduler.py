@@ -98,6 +98,11 @@ def _dashboard_tick():
     show.tick()
 
 
+def _elf_tick():
+    from synchub.dashboard import elf
+    elf.tick()
+
+
 def _dashboard_presence():
     from synchub.dashboard import home
     home.poll()
@@ -137,6 +142,7 @@ def configure():
         if hours > 0:
             scheduler.add_job(fn, "interval", hours=hours, id=job_id, max_instances=1, coalesce=True)
     scheduler.add_job(_dashboard_tick, "interval", seconds=60, id="job_dashboard", max_instances=1, coalesce=True)
+    scheduler.add_job(_elf_tick, "interval", seconds=60, id="job_elf", max_instances=1, coalesce=True)
     scheduler.add_job(_dashboard_presence, "interval", seconds=60, id="job_dashboard_presence", max_instances=1, coalesce=True)
     scheduler.add_job(_dashboard_welcome_close, "interval", seconds=15, id="job_dashboard_welcome_close", max_instances=1, coalesce=True)
     scheduler.add_job(_reap_jobs, "interval", seconds=REAPER_SECONDS, id="job_reaper", max_instances=1, coalesce=True)

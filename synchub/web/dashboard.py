@@ -1,10 +1,12 @@
 """The morning dashboard: the page the TV opens (its own long address, no login) and the buttons and tests on the Settings page."""
 import secrets
+from datetime import timedelta
+from urllib.parse import quote
 
-from flask import abort, jsonify, render_template, request
+from flask import abort, jsonify, redirect, render_template, request
 
 from synchub import settings, unifi_network
-from synchub.dashboard import calendars, config, data, school, show, welcome
+from synchub.dashboard import calendars, config, data, elf, school, show, welcome
 
 
 def _checked(token):
@@ -12,7 +14,54 @@ def _checked(token):
         abort(404)
 
 
+def _elf_checked(token):
+    if not secrets.compare_digest(str(token).encode(), elf.token().encode()):
+        abort(404)
+
+
 def register(app):
+    @app.get("/dash/elf/<token>")
+    def dash_elf_page(token):
+        """The parents' page for the Elf on the Shelf: its own private address, made for a phone. No login."""
+        _elf_checked(token)
+        now = config.now()
+        morning = now.date() if now.hour < 12 else now.date() + timedelta(days=1)       # the screen the next change is for
+        mine = elf.parent(morning)
+        idea, effort = elf.idea_for(morning)
+        wk_start, wk_end = settings.get("dash_elf_wk_start"), settings.get("dash_elf_wk_end")
+        response = app.make_response(render_template(
+            "dashboard_elf.html", token=token, name=elf.name(), scenes=elf.SCENES, scene=mine["scene"], clue=mine["clue"], message=mine["message"],
+            idea=idea, effort=elf.effort_words(effort), morning=morning, season_on=elf.active(morning), moved=elf.moved_for(morning),
+            wk_start=wk_start, wk_end=wk_end, preview=f"/dash/{config.token()}?elf=1", saved=request.args.get("saved", ""), error=request.args.get("error", "")))
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.post("/dash/elf/<token>")
+    def dash_elf_save(token):
+        _elf_checked(token)
+        form, now = request.form, config.now()
+        action = form.get("action", "")
+        morning = now.date() if now.hour < 12 else now.date() + timedelta(days=1)
+        error = ""
+        if action == "screen":
+            error = elf.save_parent(form.get("scene", "hiding"), form.get("clue", ""), form.get("message", ""), now)
+        elif action == "moved":
+            elf.mark_moved(now)
+        elif action == "idea":
+            elf.another_idea(morning)
+        elif action == "weekend":
+            from settings_validation import validate_setting
+            values = {k: validate_setting(k, form.get(k, "")) for k in ("dash_elf_wk_start", "dash_elf_wk_end")}
+            bad = [v[1] for v in values.values() if not v[0]]
+            if bad:
+                error = bad[0]
+            else:
+                for key, (_, value) in values.items():
+                    settings.set_value(key, value)
+        else:
+            abort(400)
+        return redirect(f"/dash/elf/{token}?" + (f"error={quote(error)}" if error else f"saved={action}"), code=303)
+
     @app.get("/dash/<token>")
     def dash_view(token):
         _checked(token)

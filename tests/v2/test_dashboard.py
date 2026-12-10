@@ -1051,12 +1051,15 @@ def test_the_elf_loops_on_weekdays_and_stays_up_on_weekends(v2):
     assert elf.page(at(2026, 12, 4), force=True) and elf.page(at(2026, 11, 1), force=True)
 
 
-def test_the_morning_screen_opens_on_weekends_in_the_elf_season(v2):
+def test_the_morning_screen_opens_on_weekends_in_the_elf_season_at_the_weekend_hours(v2):
     settings.set_value("dash_enabled", "1")
-    assert not show.in_window(at(2026, 12, 5, 7, 0))                                 # a Saturday
+    assert not show.in_window(at(2026, 12, 5, 7, 40))                                # a Saturday, no elf
     settings.set_value("dash_elf_on", "1")
-    assert show.in_window(at(2026, 12, 5, 7, 0)) and not show.in_window(at(2026, 12, 5, 9, 0))
-    assert not show.in_window(at(2027, 1, 9, 7, 0))                                  # the season is over
+    assert not show.in_window(at(2026, 12, 5, 7, 0)) and show.in_window(at(2026, 12, 5, 7, 30)) and show.in_window(at(2026, 12, 6, 9, 29)) and not show.in_window(at(2026, 12, 5, 9, 30))
+    assert show.in_window(at(2026, 12, 4, 7, 0)) and not show.in_window(at(2026, 12, 4, 9, 0))      # a Friday keeps the morning screen's own hours
+    settings.set_value("dash_elf_wk_start", "08:00")
+    assert not show.in_window(at(2026, 12, 5, 7, 30)) and show.in_window(at(2026, 12, 5, 8, 0))
+    assert not show.in_window(at(2027, 1, 9, 8, 0))                                  # the season is over
 
 
 def test_the_data_carries_the_elf_only_for_the_morning_screen(v2):
@@ -1064,3 +1067,145 @@ def test_the_data_carries_the_elf_only_for_the_morning_screen(v2):
     assert data.build(at(2026, 12, 4, 7, 0), mode="morning")["elf"]["name"] == "Billy Bob"
     assert data.build(at(2026, 12, 4, 7, 0), mode="evening")["elf"] is None
     assert data.build(at(2026, 12, 4, 7, 0), mode="morning", elf_preview=True)["elf"]
+
+
+# ------------------------------------------------------------------ the elf's parents' page, scenes and notices
+def test_what_the_parents_set_is_for_one_morning_only(v2):
+    from synchub.dashboard import elf
+    settings.set_value("dash_elf_on", "1")
+    assert elf.save_parent("reindeer", "Look in the oven", "Waffles!", at(2026, 12, 4, 21, 0)) == ""      # in the evening: for tomorrow
+    assert elf.page(at(2026, 12, 4, 7, 0))["clue"] == ""                                                    # not for the morning before
+    p = elf.page(at(2026, 12, 5, 7, 0))
+    assert p["clue"] == "Look in the oven" and p["message"] == "Waffles!" and p["scene"] == "reindeer" and p["title"] == "The reindeer were here last night!"
+    assert elf.page(at(2026, 12, 6, 7, 0))["clue"] == "" and elf.page(at(2026, 12, 6, 7, 0))["scene"] == "hiding"      # the day after: back to normal
+    elf.save_parent("hiding", "Under the tree", "", at(2026, 12, 8, 6, 0))                                  # in the morning: for today
+    assert elf.page(at(2026, 12, 8, 7, 0))["clue"] == "Under the tree"
+
+
+def test_the_scenes_say_their_own_thing(v2):
+    from synchub.dashboard import elf
+    settings.set_value("dash_elf_on", "1")
+    elf.save_parent("santa", "", "", at(2026, 12, 9, 6, 0))
+    p = elf.page(at(2026, 12, 9, 7, 0))
+    assert p["title"] == "Santa is coming!" and p["sleeps"] == "16 more sleeps until Santa!"
+    elf.save_parent("northpole", "", "", at(2026, 12, 9, 6, 0))
+    assert elf.page(at(2026, 12, 9, 7, 0))["title"] == "Billy Bob flew to the North Pole!"
+    elf.save_parent("resting", "", "", at(2026, 12, 9, 6, 0))
+    r = elf.page(at(2026, 12, 9, 7, 0))
+    assert r["title"] == "Billy Bob is resting today" and r["scene"] == "resting" and "Zzz" in r["note"]
+    elf.save_parent("reindeer", "", "", at(2026, 12, 24, 6, 0))
+    assert elf.page(at(2026, 12, 24, 7, 0))["title"].startswith("Christmas Eve")                              # the last day overrides a scene
+    assert elf.page(at(2026, 12, 25, 7, 0))["scene"] == "christmas"
+
+
+def test_what_the_parents_type_is_checked(v2):
+    from synchub.dashboard import elf
+    assert elf.save_parent("dance", "", "", at(2026, 12, 9)) != ""
+    assert "plain text" in elf.save_parent("hiding", "<b>hi</b>", "", at(2026, 12, 9))
+    assert "plain text" in elf.save_parent("hiding", "x" * 201, "", at(2026, 12, 9))
+    assert settings.get("dash_elf_clue") == "" and settings.get("dash_elf_scene") == ""                      # nothing half saved
+
+
+def test_moved_and_the_ideas(v2):
+    from synchub.dashboard import elf
+    morning = date(2026, 12, 10)
+    assert not elf.moved_for(morning)
+    elf.mark_moved(at(2026, 12, 9, 22, 0))
+    assert elf.moved_for(morning) and not elf.moved_for(date(2026, 12, 11))                                  # last night's press is for this morning only
+    elf.mark_moved(at(2026, 12, 9, 8, 0))
+    assert not elf.moved_for(morning)                                                                        # before noon yesterday does not count
+    first = elf.idea_for(morning)
+    assert first == elf.IDEAS[(morning - date(2026, 12, 3)).days % len(elf.IDEAS)]
+    elf.another_idea(morning)
+    assert elf.idea_for(morning) != first and elf.idea_for(date(2026, 12, 11)) == elf.IDEAS[8 % len(elf.IDEAS)]   # the shift is for that morning only
+    assert all(effort in (1, 2, 3) and idea for idea, effort in elf.IDEAS) and len({i for i, _ in elf.IDEAS}) == len(elf.IDEAS)
+
+
+@pytest.fixture
+def parents(v2, conn, monkeypatch):
+    """Two people, one of whom has switched both elf notices on; what would be sent is recorded."""
+    import synchub.notifications.emit as emit
+    from synchub.notifications import store
+    a = conn.execute("INSERT INTO profile (name) VALUES ('Ann')").lastrowid
+    conn.execute("INSERT INTO profile (name) VALUES ('Ben')")
+    conn.commit()
+    with v2.connection() as c:
+        store.set_rule(c, a, "elf_idea", True)
+        store.set_rule(c, a, "elf_rescue", True)
+    sent = []
+    monkeypatch.setattr(emit, "notify", lambda c, event, key, payload, profile_ids=None, now=None: sent.append((event, key, profile_ids, payload)) or [1])
+    settings.set_value("dash_elf_on", "1")
+    settings.set_value("public_url", "https://hub.example.com")
+    return a, sent
+
+
+def test_the_evening_idea_goes_once_to_the_people_who_want_it(parents):
+    from synchub.dashboard import elf
+    a, sent = parents
+    assert elf.tick(at(2026, 12, 9, 20, 59)) == 0 and sent == []                                              # not yet
+    assert elf.tick(at(2026, 12, 9, 21, 0)) == 1
+    event, key, who, payload = sent[0]
+    assert (event, key, who) == ("elf_idea", f"elf_idea:2026-12-10:profile:{a}", [a]) and payload["idea"] == elf.idea_for(date(2026, 12, 10))[0]
+    assert payload["url"] == f"https://hub.example.com/dash/elf/{elf.token()}" and payload["name"] == "Billy Bob"
+    assert elf.tick(at(2026, 12, 9, 21, 31)) == 0                                                             # the half hour is over
+    assert elf.tick(at(2026, 12, 24, 21, 0)) == 0 and elf.tick(at(2026, 12, 2, 21, 0)) == 1                   # nothing to hide on Christmas morning; the evening before the first morning counts
+    settings.set_value("dash_elf_on", "0")
+    assert elf.tick(at(2026, 12, 9, 21, 5)) == 0
+
+
+def test_the_morning_nudge_only_when_he_has_not_moved(parents):
+    from synchub.dashboard import elf
+    a, sent = parents
+    assert elf.tick(at(2026, 12, 10, 6, 0)) == 1 and sent[-1][:3] == ("elf_rescue", f"elf_rescue:2026-12-10:profile:{a}", [a])
+    elf.mark_moved(at(2026, 12, 9, 22, 0))
+    assert elf.tick(at(2026, 12, 10, 6, 5)) == 0                                                              # moved last night
+    settings.set_value("dash_elf_moved_at", "")
+    elf.save_parent("hiding", "", "", at(2026, 12, 9, 22, 0))
+    assert elf.tick(at(2026, 12, 10, 6, 5)) == 0                                                              # set for today counts as moved
+    assert elf.tick(at(2026, 12, 11, 6, 5)) == 1                                                              # the next morning nothing was done
+    assert elf.tick(at(2026, 12, 26, 6, 5)) == 0
+
+
+def test_the_two_notices_read_well():
+    from synchub.notifications import events
+    idea = events.get("elf_idea").render({"name": "Billy Bob", "idea": "In the fridge, hugging the milk", "effort": "a one-minute job", "url": "https://h/dash/elf/x"})
+    assert idea.title == "Time to move Billy Bob!" and "hugging the milk" in idea.body and idea.url == "https://h/dash/elf/x"
+    rescue = events.get("elf_rescue").render({"name": "Billy Bob"})
+    assert rescue.title == "Billy Bob has not moved!" and rescue.priority == 1
+    assert not events.get("elf_idea").default_on and not events.get("elf_rescue").default_on
+
+
+def test_the_parents_page_has_its_own_private_address(client, v2):
+    from synchub.dashboard import elf
+    settings.set_value("dash_elf_on", "1")
+    token = elf.token()
+    assert token != config.token()
+    assert client.get("/dash/elf/wrong").status_code == 404 and client.post("/dash/elf/wrong", data={"action": "moved"}).status_code == 404
+    page = client.get(f"/dash/elf/{token}")
+    assert page.status_code == 200 and b"Billy Bob" in page.data and b"Tonight" in page.data and b"cdn" not in page.data.lower() and b"https://" not in page.data
+    assert client.post(f"/dash/elf/{token}", data={"action": "nothing"}).status_code == 400
+
+
+def test_the_parents_page_saves_the_screen_the_moved_button_and_the_weekend(client, v2):
+    from synchub.dashboard import elf
+    token = elf.token()
+    r = client.post(f"/dash/elf/{token}", data={"action": "screen", "scene": "northpole", "clue": "Check the piano", "message": "Pancakes"})
+    assert r.status_code == 303 and r.headers["Location"].endswith("saved=screen")
+    assert settings.get("dash_elf_scene") == "northpole" and settings.get("dash_elf_clue") == "Check the piano" and settings.get("dash_elf_set_at")
+    bad = client.post(f"/dash/elf/{token}", data={"action": "screen", "scene": "hiding", "clue": "<script>"})
+    assert "error=" in bad.headers["Location"] and settings.get("dash_elf_clue") == "Check the piano"        # the bad one changed nothing
+    assert b"plain text" in client.get(bad.headers["Location"]).data
+    assert client.post(f"/dash/elf/{token}", data={"action": "moved"}).status_code == 303 and settings.get("dash_elf_moved_at")
+    assert client.post(f"/dash/elf/{token}", data={"action": "idea"}).status_code == 303 and ":1" in settings.get("dash_elf_idea_skip")
+    client.post(f"/dash/elf/{token}", data={"action": "weekend", "dash_elf_wk_start": "08:15", "dash_elf_wk_end": "10:00"})
+    assert (settings.get("dash_elf_wk_start"), settings.get("dash_elf_wk_end")) == ("08:15", "10:00")
+    client.post(f"/dash/elf/{token}", data={"action": "weekend", "dash_elf_wk_start": "late", "dash_elf_wk_end": "10:30"})
+    assert settings.get("dash_elf_wk_start") == "08:15" and settings.get("dash_elf_wk_end") == "10:00"          # a bad time changes neither
+
+
+def test_the_settings_page_links_the_parents_page_and_saves_the_times(client, v2):
+    from synchub.dashboard import elf
+    page = client.get("/settings?tab=dashboard").data
+    assert f"/dash/elf/{elf.token()}".encode() in page and b'name="dash_elf_wk_start"' in page and b'name="dash_elf_clue"' not in page
+    client.post("/tools/update-settings", data={"tab": "dashboard", "dash_elf_idea_time": "20:30", "dash_elf_rescue_time": "05:45"})
+    assert (settings.get("dash_elf_idea_time"), settings.get("dash_elf_rescue_time")) == ("20:30", "05:45")

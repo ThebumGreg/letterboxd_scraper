@@ -206,7 +206,9 @@ def revive(mode="morning"):
     return True
 
 
-def window_of(mode):
+def window_of(mode, now=None):
+    if mode == "morning" and now is not None and now.weekday() >= 5 and elf.active(now.date()):
+        return elf.weekend_window()                     # in the elf season Saturday and Sunday have their own (later) hours, set on the parents' page
     return config.window() if mode == "morning" else config.eve_window()
 
 
@@ -217,7 +219,7 @@ def active(mode):
 
 
 def in_window(now, mode="morning"):
-    start_m, end_m = window_of(mode)
+    start_m, end_m = window_of(mode, now)
     minute = now.hour * 60 + now.minute
     chosen = config.days() if mode == "morning" else config.eve_days()
     if mode == "morning" and elf.active(now.date()):
