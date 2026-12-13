@@ -518,6 +518,9 @@ def register(app):
                 elif action == "delete-source-now":
                     cleanup.delete_now(conn, record_id, by)
                     message = "Queued: a worker checks the converted copy and then deletes the original."
+                elif action == "approve-delete":
+                    state = cleanup.approve(conn, record_id, by)
+                    message = "Approved. A worker deletes the original once the checks pass." if state == "passed" else "Approved. It waits until Jellyfin lists the new file, then the original is deleted."
                 elif action == "release-source":
                     cleanup.release(conn, record_id, by)
                     message = "The source will be deleted when the waiting time is over."
@@ -527,6 +530,24 @@ def register(app):
         except (ValueError, v.LibraryError) as exc:
             return _fail(str(exc))
         return jsonify(ok=True, message=message)
+
+    @app.route("/api/library/delete-report")
+    def api_library_delete_report():
+        """The "Ready to delete" report: originals whose waiting time is over, what the checks said, and whether a person approved them."""
+        with db.connection() as conn:
+            items = cleanup.ready(conn)
+        return jsonify(ok=True, items=items, total_bytes=sum(i["size_bytes"] for i in items if i["gate_status"] == "passed" and not i["approved"]))
+
+    @app.route("/api/library/delete-approve", methods=["POST"])
+    def api_library_delete_approve():
+        """Approves deleting the originals in the report that passed every check: the ids given, or all of them."""
+        data = request.get_json(silent=True) or {}
+        ids = {int(i) for i in data.get("ids") or [] if str(i).isdigit()} if not data.get("all") else None
+        if ids is not None and not ids:
+            return _fail("Choose at least one file.")
+        with db.connection() as conn:
+            count = cleanup.approve_ready(conn, _who(conn), ids)
+        return jsonify(ok=True, approved=count, message=f"Approved {count} original(s). A worker deletes each after checking the new copy once more." if count else "Nothing in the report is ready to approve.")
 
     @app.route("/api/library/hide-originals", methods=["POST"])
     def api_library_hide_originals():
@@ -657,7 +678,7 @@ def register(app):
 
     @app.route("/api/library/record/<int:record_id>/<action>", methods=["POST"])
     def api_library_decide(record_id, action):
-        if action not in ("approve", "reject", "undo", "tested", "requeue", "redo", "forget", "exclude-folder", "keep-source", "release-source", "delete-source-now", "hide-source", "show-source"):
+        if action not in ("approve", "reject", "undo", "tested", "requeue", "redo", "forget", "exclude-folder", "keep-source", "release-source", "delete-source-now", "approve-delete", "hide-source", "show-source"):
             return _fail("Unknown action.", 404)
         return _decide(record_id, action)
 
@@ -788,7 +809,7 @@ def register(app):
                 "size_policy", "cap_mbps_2160", "cap_mbps_1080", "cap_mbps_720", "cap_mbps_sd", "size_trigger_factor", "trigger_mbps_2160", "trigger_mbps_1080", "trigger_mbps_720", "trigger_mbps_sd", "rate_mode", "safety_gb_2160", "safety_gb_1080", "tv_cap_share",
                 "naming_style", "audio_mode", "clean_names", "naming_tmdb_ids", "versions_on", "variant_min_gb", "variant_height", "variant_label", "variant_crf", "variant_maxrate_kbps", "variant_audio_kbps", "variant_stereo", "size_crf", "tv_size_policy", "gpu_encoding", "vmaf_mode", "dolby_vision_profile_5", "dolby_vision_profile_7_8",
                 "review_first", "trust_after", "preview_seconds", "preview_keep_days", "preview_auto",
-                "library_default_profile", "source_delete_after_days", "hide_source", "arr_after_migration", "arr_apply_when")
+                "library_default_profile", "source_delete_after_days", "delete_needs_approval", "hold_days_convert", "gate_full_decode", "gate_require_jellyfin", "gate_require_vmaf", "hide_source", "arr_after_migration", "arr_apply_when")
         cleaned, errors = {}, []
         for key in keys:
             if key in data:

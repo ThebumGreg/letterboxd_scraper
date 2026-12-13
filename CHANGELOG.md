@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.17
+
+Update SyncHub first, then the workers (the worker now decodes a converted file all the way through). Migration 058. Nothing is deleted any sooner than before: deleting originals is still Off until you choose 7, 14 or 30 days in Library > Options.
+
+- **The verify gate.** Before an original is deleted, every check is run again and written down (`library_verification`, one line each time the answer changes): the copy was read back and its sha256 matches (a copy checked by size only does not count), the original is still the file that was copied, and for a conversion the new file is the right length, has its video and audio, is not tiny or bigger than the original, scored at or above the quality floor with no "Borderline" part, was decoded **all the way through** without an error, and Jellyfin lists it. A file that fails is kept and shows the reasons. A file only waiting for Jellyfin to list it keeps waiting.
+- **Nothing is deleted without your yes.** New option "Ask me before any original is deleted" (on). When the waiting time is over, originals that passed are listed under Library > Options > "Ready to delete" with the size and every check, and one button approves them together. A worker still checks the size and hash of the new copy and that the original is unchanged just before it deletes. "Delete now" on one file counts as the approval, and still refuses a file that fails a check.
+- **Longer wait after a conversion.** An original of a converted file waits at least 14 days (option "Wait after a conversion"); copies keep the number of days you chose. Off stays Off.
+- **Full decode of converted files.** The worker decodes the whole new file (not only its end) before the conversion counts, and keeps the answer in the job result. It takes extra time on a long 4K film; the option "Decode the whole converted file" switches it off (then the gate refuses to delete that original).
+- Options: "Jellyfin must list the new file first" (on) and "A conversion must have a quality score" (off; scores cannot be measured for HDR pictures or on a worker without VMAF, so by default that check is shown as not measured and does not block).
+
 ## 1.9.16
 
 Update SyncHub only (the workers are unchanged). No migration. Nothing changes unless the elf is switched on (Settings > TV dashboard > Elf on the Shelf).

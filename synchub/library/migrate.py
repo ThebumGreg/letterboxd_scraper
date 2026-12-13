@@ -199,6 +199,8 @@ def queue(conn, record_id, cfg, by="someone", force=False, checked=False):
         dest_root, dest_rel, plan = plan_for(rec, dataclasses.replace(cfg, clean_names=bool(rules["clean_names"])), profile, size=size_policy.load(conn, profile), rules=rules, held=held)
     except layout.LayoutError as exc:
         raise ValueError(f"cannot plan the destination: {exc}")
+    if plan["op"] == "convert" and settings.get("gate_full_decode", conn=conn) == "1":
+        plan["full_decode"] = True                               # the worker decodes the whole converted file, not just its end: the verify gate asks for that (gate.py)
     if plan["op"] == "convert" and not checked and not force and max_in_flight(conn) and in_flight(conn) >= max_in_flight(conn):
         if not conn.execute("SELECT 1 FROM library_event WHERE media_file_id = ? AND event_type = 'waiting_for_slot' AND id > COALESCE((SELECT MAX(id) FROM library_event WHERE media_file_id = ? AND event_type = 'migration_queued'), 0)", (record_id, record_id)).fetchone():
             store.event(conn, record_id, "system", "waiting_for_slot", None, {"limit": max_in_flight(conn), "note": f"Waiting for a free place: {max_in_flight(conn)} conversions at once is the limit."})

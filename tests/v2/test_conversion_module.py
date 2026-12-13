@@ -1,6 +1,7 @@
 """Conversion profiles, rename only, a cancel that stays cancelled, deleting sources later, telling Radarr/Sonarr, and the Dashboard stages of a job."""
 import json
 import os
+import time
 
 import pytest
 
@@ -273,12 +274,16 @@ def test_a_worker_converts_with_an_hevc_profile(rig, conn):                     
     streams = probe(rig.roots["media"] / "Movies/Heat (1995)/Heat (1995).mkv")["streams"]
     video = next(s for s in streams if s["codec_type"] == "video")
     assert video["codec_name"] == "hevc" and video["pix_fmt"] == "yuv420p10le"
+    result = json.loads(conn.execute("SELECT result FROM job WHERE ref_type = 'library_file' AND ref_id = ? AND status = 'done'", (record_id,)).fetchone()[0])
+    assert json.loads(conn.execute("SELECT plan FROM job WHERE ref_type = 'library_file' AND ref_id = ?", (record_id,)).fetchone()[0])["full_decode"] is True
+    assert result["output"]["integrity"] == "Full Decode Passed" and result["output"]["video"] == 1          # the worker decoded the whole new file, for the verify gate
 
 
 # ---------------------------------------------------------------- the source is deleted later
 def finished_copy(conn, days="7", rel="Downloads/Heat.mkv", name="Heat (1995).mkv", **kw):
     """A copy that a worker finished and verified (done by hand), with the source deletion set to `days`."""
     settings.set_value("source_delete_after_days", days, conn=conn)
+    settings.set_value("delete_needs_approval", "0", conn=conn)                                  # these tests are about the timer; the approval step is tested in test_verify_gate.py
     record_id = approved_record(conn, root="tfiles", rel=rel, name=name, action="copy_rename", size=1000, **kw)
     job_id = migrate.queue(conn, record_id, CFG)
     conn.execute("UPDATE job SET status = 'running', worker_id = NULL WHERE id = ?", (job_id,))
@@ -376,6 +381,10 @@ def test_a_worker_deletes_the_source_after_checking_the_library_copy(rig, conn):
     assert dest.exists() and source.exists() and rec_of(conn, record_id)["source_delete_status"] == "waiting"
     conn.execute("UPDATE library_file SET source_delete_due_at = datetime('now', '-1 minute') WHERE id = ?", (record_id,))
     conn.commit()
+    time.sleep(1.5)                                                                                  # the timer is over, but nothing is deleted without a yes
+    assert source.exists() and rec_of(conn, record_id)["source_delete_status"] == "waiting"
+    cleanup.approve(conn, record_id, "Greg")
+    conn.commit()
     wait(lambda: (conn.commit() or True) and rec_of(conn, record_id)["source_delete_status"] == "deleted", timeout=60, what="the deletion")
     assert not source.exists() and dest.exists() and not (source.parent).exists()                  # the emptied folder goes too, the share stays
     assert rec_of(conn, record_id)["migration_status"] == "completed"
@@ -384,6 +393,7 @@ def test_a_worker_deletes_the_source_after_checking_the_library_copy(rig, conn):
 @needs_ffmpeg
 def test_a_worker_keeps_the_source_when_the_library_copy_is_damaged_or_the_source_changed(rig, conn):    # noqa: F811
     settings.set_value("source_delete_after_days", "7", conn=conn)
+    settings.set_value("delete_needs_approval", "0", conn=conn)
     source = rig.roots["tfiles"] / "Downloads/Heat.mkv"
     make_avi(source)
     stat = source.stat()

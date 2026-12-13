@@ -4,6 +4,34 @@
     const say = (text, ok) => librarySay(text, ok, 'optMessage');
     const sizeValues = () => ({ size_policy: '1', tv_size_policy: $('setTvPolicy').checked ? '1' : '0', cap_mbps_2160: $('setCap2160').value, cap_mbps_1080: $('setCap1080').value, cap_mbps_720: $('setCap720').value,
         cap_mbps_sd: $('setCapSd').value, trigger_mbps_2160: $('setTrig2160').value, trigger_mbps_1080: $('setTrig1080').value, trigger_mbps_720: $('setTrig720').value, trigger_mbps_sd: $('setTrigSd').value, safety_gb_2160: $('setSafety2160').value, safety_gb_1080: $('setSafety1080').value, tv_cap_share: $('setTvShare').value });
+    const csrf = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    const gb = (n) => (n / 1073741824).toFixed(1) + ' GB';
+    async function loadDeleteReport() {
+        const box = $('deleteReport');
+        box.textContent = 'Checking...';
+        try {
+            const d = await (await fetch('/api/library/delete-report')).json();
+            if (!d.items.length) { box.textContent = 'No original is waiting to be deleted right now.'; return; }
+            const ready = d.items.filter((i) => i.gate_status === 'passed' && !i.approved);
+            box.innerHTML = `<div class="mb-2">${ready.length} ready to approve (${gb(d.total_bytes)}), ${d.items.length - ready.length} other.</div>`
+                + (ready.length ? '<button type="button" class="btn btn-warning btn-sm mb-2" id="approveAllBtn">Approve deleting the ' + ready.length + ' originals that passed every check</button>' : '')
+                + '<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>File</th><th>Size</th><th>Checks</th></tr></thead><tbody>'
+                + d.items.map((i) => `<tr><td>${esc(i.file_name)}<div class="text-muted small">${esc(i.root_name)}:${esc(i.relative_path)}<br>now at ${esc(i.destination)}</div></td><td class="text-nowrap">${gb(i.size_bytes)}</td>`
+                    + `<td><span class="badge ${i.approved ? 'text-bg-info' : i.gate_status === 'passed' ? 'text-bg-success' : i.gate_status === 'blocked' ? 'text-bg-warning' : 'text-bg-danger'}">${i.approved ? 'approved' : esc(i.gate_status || 'not checked')}</span>`
+                    + `<div class="small">${i.checks.map((c) => `<div class="${c.status === 'fail' ? 'text-danger' : c.status === 'pending' ? 'text-warning' : 'text-muted'}">${c.status === 'ok' ? '&#10003;' : c.status === 'skipped' ? '-' : '&#10007;'} ${esc(c.detail)}</div>`).join('')}</div></td></tr>`).join('')
+                + '</tbody></table></div>';
+            const all = $('approveAllBtn');
+            if (all) all.addEventListener('click', async () => {
+                if (!confirm('Approve deleting ' + ready.length + ' originals? Each one is checked again by a worker first.')) return;
+                const r = await fetch('/api/library/delete-approve', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() }, body: JSON.stringify({ all: true }) });
+                const j = await r.json();
+                say(j.message || j.error || 'Done.', r.ok && j.ok);
+                loadDeleteReport();
+            });
+        } catch (e) { box.textContent = 'Could not load the report.'; }
+    }
+    $('deleteReportBtn').addEventListener('click', loadDeleteReport);
     $('hideOriginalsBtn').addEventListener('click', async () => {
         try {
             const r = await fetch('/api/library/hide-originals', { method: 'POST', headers: { 'X-CSRFToken': document.querySelector('meta[name="csrf-token"]')?.content || '' } });
@@ -31,7 +59,7 @@
             naming_style: $('setNaming').value, audio_mode: $('setAudio').value, clean_names: $('setCleanNames').checked ? '1' : '0', naming_tmdb_ids: $('setTmdbIds').checked ? '1' : '0', gpu_encoding: $('setGpu').value, vmaf_mode: $('setVmaf').value,
             dolby_vision_profile_5: $('setDv5').value, dolby_vision_profile_7_8: $('setDv78').value,
             review_first: $('setReviewFirst').value, trust_after: $('setTrustAfter').value, preview_seconds: $('setPreviewSeconds').value, preview_auto: $('setPreviewAuto').checked ? '1' : '0',
-            library_default_profile: $('setProfile').value, source_delete_after_days: $('setSourceDelete').value, hide_source: $('setHideSource').checked ? '1' : '0', arr_after_migration: $('setArr').value, arr_apply_when: $('setArrWhen').value });
+            library_default_profile: $('setProfile').value, source_delete_after_days: $('setSourceDelete').value, delete_needs_approval: $('setNeedsApproval').checked ? '1' : '0', hold_days_convert: $('setHoldConvert').value, gate_full_decode: $('setGateDecode').checked ? '1' : '0', gate_require_jellyfin: $('setGateJellyfin').checked ? '1' : '0', gate_require_vmaf: $('setGateVmaf').checked ? '1' : '0', hide_source: $('setHideSource').checked ? '1' : '0', arr_after_migration: $('setArr').value, arr_apply_when: $('setArrWhen').value });
         say(data.message || (data.ok ? 'Saved.' : 'Failed.'), data.ok);
         if (data.ok) setTimeout(() => location.reload(), 600);
     });
