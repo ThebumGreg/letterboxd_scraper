@@ -365,6 +365,8 @@ ensure_docker() {
 write_credentials() {
     local stored_login
     if [ "$DO_MOUNTS" != 1 ] || [ "$HAS_SMB" != 1 ]; then return 0; fi
+    # Only shares that use the shared login need it (a NAS share with its own login has its own file: see write_share_credentials).
+    if ! awk '$3 == "cifs" && $4 ~ /(^|,)credentials=\/etc\/synchub-smb\.cred(,|$)/ {found = 1} END {exit !found}' "$TMP/fstab.entries"; then return 0; fi
     if [ -z "$SMB_USER_VALUE$SMB_PASSWORD_VALUE" ] && stored_login="$(curl_setup smb.cred 2>/dev/null)"; then
         # The login saved on SyncHub's Storage page: no question to answer.
         if [ "$DRY_RUN" = 1 ]; then say "[dry run] would write $CRED_FILE from the login stored in SyncHub"; return 0; fi
@@ -389,6 +391,32 @@ write_credentials() {
     chmod 600 "$CRED_FILE.new"
     mv -f "$CRED_FILE.new" "$CRED_FILE"
     say "Wrote $CRED_FILE (readable by root only)"
+}
+
+# A share with its own login (a NAS) names its own file in /etc/fstab: /etc/synchub-<share>.cred. Each one is fetched from SyncHub (Storage page, the share's own
+# login) and written readable by root only. A file that already exists is kept when SyncHub has no login for the share.
+write_share_credentials() {
+    local path name target text dir
+    if [ "$DO_MOUNTS" != 1 ] || [ "$HAS_SMB" != 1 ]; then return 0; fi
+    dir="$(dirname "$CRED_FILE")"
+    while IFS= read -r path; do
+        case "$path" in /etc/synchub-smb.cred|"") continue ;; esac
+        name="$(basename "$path" .cred)"; name="${name#synchub-}"
+        case "$path" in /etc/synchub-*.cred) ;; *) continue ;; esac            # a credentials file of the PC's own is none of this script's business
+        case "$name" in *[!a-z0-9_-]*|"") continue ;; esac
+        target="$dir/synchub-$name.cred"
+        if text="$(curl_setup "smb-$name.cred" 2>/dev/null)"; then
+            if [ "$DRY_RUN" = 1 ]; then say "[dry run] would write $target from the login stored in SyncHub for $name"; continue; fi
+            ( umask 077; printf '%s\n' "$text" >"$target.new" )
+            chmod 600 "$target.new"
+            mv -f "$target.new" "$target"
+            say "Wrote $target (readable by root only) from the login stored in SyncHub for the share $name"
+        elif [ -f "$target" ]; then
+            say "Keeping $target (SyncHub has no stored login for $name)"
+        else
+            warn "The share $name has its own login, but none is stored in SyncHub (Storage page) and $target does not exist. $name will not mount until it is entered there and this script is run again."
+        fi
+    done < <(awk '$3 == "cifs" {n = split($4, a, ","); for (i = 1; i <= n; i++) if (a[i] ~ /^credentials=/) {sub(/^credentials=/, "", a[i]); print a[i]}}' "$TMP/fstab.entries" | sort -u)
 }
 
 # The fstab entries to add, with the agent's user in native mode (a CIFS mount is owned by whoever mounts it, so a service that does not run as root needs uid/gid).
@@ -697,6 +725,7 @@ main() {
 
     step "Updating the shared file systems (/etc/fstab) and mounting the shares"
     write_credentials
+    write_share_credentials
     update_fstab
     mount_shares
 

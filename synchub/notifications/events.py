@@ -126,6 +126,11 @@ register(EventType(
     description="A worker cannot reach one of its shares (not mounted, or its marker file is missing). Urgent.",
 ))
 register(EventType(
+    "share_low_space", "A share is running out of space", ADMIN,
+    render=lambda p: Message("Share running out of space", f"'{p.get('root')}' has only {p.get('free_gb')} GB free ({p.get('limit')}). Offload batches pause until there is room.", priority=1, ttl_seconds=86400),
+    description="A share that has a free space limit (Storage page) is under it. Urgent for the NAS an offload writes to.",
+))
+register(EventType(
     "share_recovered", "A share is ready again", ADMIN,
     render=lambda p: Message("Share ready again", f"{p.get('worker') or 'A worker'} can reach '{p.get('root')}' again.", priority=-1, ttl_seconds=86400),
     description="A share that had a problem works again.",

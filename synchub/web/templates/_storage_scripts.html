@@ -22,7 +22,20 @@
         await post('/api/storage/smb_login/clear');
         location.reload();
     });
-    let editing = null, optionsTouched = false;
+    let editing = null, optionsTouched = false, loginFor = null;
+    const loginModal = bootstrap.Modal.getOrCreateInstance($('rootLoginModal'));
+    $('rootLoginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const data = await post(`/api/storage/${loginFor}/login`, { user: $('rootLoginUser').value, password: $('rootLoginPassword').value });
+        if (!data.ok) { $('rootLoginError').textContent = data.message || 'Failed.'; return; }
+        $('rootLoginPassword').value = '';
+        location.reload();
+    });
+    $('rootLoginClear').addEventListener('click', async () => {
+        if (!confirm('Remove the stored login of this share? Workers keep their credentials file until it is replaced.')) return;
+        await post(`/api/storage/${loginFor}/login/clear`);
+        location.reload();
+    });
 
     const hints = {
         smb: ['Share name', 'The name under Shares in Unraid, for example Media.', 'Media'],
@@ -35,6 +48,7 @@
         $('shareShareHint').textContent = hint;
         $('shareShare').placeholder = example;
         document.querySelectorAll('[data-network]').forEach((el) => el.classList.toggle('d-none', protocol === 'local'));
+        document.querySelectorAll('[data-smb-only]').forEach((el) => el.classList.toggle('d-none', protocol !== 'smb'));
         if (!optionsTouched) $('shareOptions').value = defaults[protocol] || '';
     }
     $('shareProtocol').addEventListener('change', adjust);
@@ -47,6 +61,7 @@
         $('shareShare').value = v.share || ''; $('shareMount').value = v.mount_point || '';
         optionsTouched = v.options !== undefined; $('shareOptions').value = v.options || '';
         $('shareJellyfin').value = v.jellyfin_path || ''; $('shareRadarr').value = v.radarr_path || ''; $('shareSonarr').value = v.sonarr_path || ''; $('shareJellyfinMore').value = v.jellyfin_extra_paths || '';
+        $('shareOwnLogin').checked = !!v.own_login; $('shareAlertGb').value = v.alert_free_gb || ''; $('shareAlertPct').value = v.alert_free_percent || '';
         $('shareError').textContent = '';
         adjust();
         modal.show();
@@ -59,10 +74,25 @@
     });
     $('shareMount').addEventListener('input', () => { $('shareMount').dataset.touched = '1'; });
 
+    // A Synology NAS that an offload writes to: its own login, Jellyfin sees it as /nas, and a warning when it runs low.
+    $('addNasBtn').addEventListener('click', () => {
+        editing = null; $('shareMount').dataset.touched = '1';
+        open('Add NAS share', { name: 'nasmedia', label: 'Synology NAS (offload target)', protocol: 'smb', share: 'NASMedia', mount_point: '/mnt/tower/NASMedia', options: 'vers=3.0',
+                                jellyfin_path: '/nas', own_login: 1, alert_free_gb: 1000, alert_free_percent: 10 });
+        $('shareHost').focus();
+    });
     $('addShareBtn').addEventListener('click', () => { editing = null; delete $('shareMount').dataset.touched; open('Add share', {}); });
     document.addEventListener('click', async (e) => {
         const edit = e.target.closest('[data-edit-share]');
         if (edit) { editing = edit.dataset.editShare; $('shareMount').dataset.touched = '1'; open('Edit share', JSON.parse(edit.dataset.values)); return; }
+        const speed = e.target.closest('[data-speedtest-share]');
+        if (speed) {
+            const data = await post(`/api/storage/${speed.dataset.speedtestShare}/speedtest`, { size_mb: Number(speed.dataset.size) });
+            const box = $('shareMessage'); box.className = 'alert ' + (data.ok ? 'alert-success' : 'alert-danger'); box.textContent = data.message || 'Failed.';
+            return;
+        }
+        const login = e.target.closest('[data-login-share]');
+        if (login) { loginFor = login.dataset.loginShare; $('rootLoginTitle').textContent = `Login for ${login.dataset.name}`; $('rootLoginError').textContent = ''; $('rootLoginUser').value = ''; $('rootLoginPassword').value = ''; loginModal.show(); return; }
         const del = e.target.closest('[data-delete-share]');
         if (del) {
             if (!confirm(`Remove the share '${del.dataset.name}'? Workers keep their mounts until you change their setup files.`)) return;
@@ -74,7 +104,8 @@
     $('shareForm').addEventListener('submit', async (e) => {
         e.preventDefault();
         const body = { name: $('shareName').value, label: $('shareLabel').value, protocol: $('shareProtocol').value, host: $('shareHost').value, share: $('shareShare').value,
-                       mount_point: $('shareMount').value, options: $('shareOptions').value, jellyfin_path: $('shareJellyfin').value, radarr_path: $('shareRadarr').value, sonarr_path: $('shareSonarr').value, jellyfin_extra_paths: $('shareJellyfinMore').value };
+                       mount_point: $('shareMount').value, options: $('shareOptions').value, jellyfin_path: $('shareJellyfin').value, radarr_path: $('shareRadarr').value, sonarr_path: $('shareSonarr').value, jellyfin_extra_paths: $('shareJellyfinMore').value,
+                       own_login: $('shareOwnLogin').checked ? '1' : '0', alert_free_gb: $('shareAlertGb').value, alert_free_percent: $('shareAlertPct').value };
         const data = await post(editing ? `/api/storage/${editing}/update` : '/api/storage', body);
         if (!data.ok) { $('shareError').textContent = data.message || 'Failed.'; return; }
         location.reload();

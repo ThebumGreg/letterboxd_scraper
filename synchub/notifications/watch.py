@@ -4,7 +4,7 @@ so a worker that has been offline for a week says so once. The first look at any
 import json
 import logging
 
-from synchub import db, settings, workers
+from synchub import db, settings, storage, workers
 from synchub.notifications import emit
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,8 @@ def check(now=None):
     raised = 0
     with db.connection() as conn:
         before = _load(conn)
-        after = {}
+        after, announced = {}, set()
+        space_limits = {r["name"]: (r["alert_free_gb"], r["alert_free_percent"]) for r in storage.list_all(conn) if r.get("alert_free_gb") or r.get("alert_free_percent")}
         for w in workers.list_all(conn, now):
             if w.get("revoked"):
                 continue
@@ -60,6 +61,19 @@ def check(now=None):
                 rk = f"{wk}:root:{root}"
                 ok = info.get("ok") is True
                 after[rk] = ok
+                limits = space_limits.get(root)
+                if ok and limits and isinstance(info.get("free_bytes"), (int, float)):
+                    sk = f"root:{root}:lowspace"
+                    free, total = info["free_bytes"], info.get("total_bytes")
+                    gb, pct = limits
+                    slack = 1.1 if before.get(sk) else 1.0                  # 10% slack before it counts as recovered
+                    low = bool((gb and free < gb * 1e9 * slack) or (pct and isinstance(total, (int, float)) and total and free < total * pct / 100 * slack))
+                    if sk not in after or low:
+                        after[sk] = low or after.get(sk, False)
+                    if low and not before.get(sk) and sk not in announced:
+                        announced.add(sk)
+                        limit = " and ".join(part for part in (f"under {gb} GB" if gb else "", f"under {pct}% of its size" if pct else "") if part)
+                        raised += bool(emit.notify(conn, "share_low_space", f"{sk}:{now}", {"root": root, "free_gb": round(free / 1e9), "limit": limit}, now=now))
                 if rk in before and before[rk] != ok:
                     payload = {"worker": name, "root": root, "state": str(info.get("state") or "not ready").replace("_", " ")}
                     kind = "share_recovered" if ok else "share_problem"

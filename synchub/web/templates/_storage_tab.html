@@ -4,7 +4,10 @@
         <h3 class="visually-hidden">Storage</h3>
         <p class="text-body-secondary mb-0">The Unraid shares the workers read from and write to. Each gets a short name that jobs use, and every worker mounts it at the same folder, so a path means the same thing everywhere.</p>
     </div>
-    <button type="button" class="btn btn-success" id="addShareBtn"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add share</button>
+    <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-secondary" id="addNasBtn" title="Fills in the form for a Synology NAS share that has its own login">Add NAS share</button>
+        <button type="button" class="btn btn-success" id="addShareBtn"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add share</button>
+    </div>
 </div>
 <div id="shareMessage" class="alert d-none" role="status"></div>
 
@@ -18,12 +21,18 @@
                 {% for r in roots %}
                 <tr data-share="{{ r.id }}">
                     <td class="ps-4 fw-bold">{{ r.name }}{% if r.label %}<div class="small text-body-secondary fw-normal">{{ r.label }}</div>{% endif %}</td>
-                    <td class="small"><span class="badge bg-secondary">{{ r.protocol|upper }}</span> {{ r.address }}{% if r.options %}<div class="text-body-secondary">{{ r.options }}</div>{% endif %}</td>
+                    <td class="small"><span class="badge bg-secondary">{{ r.protocol|upper }}</span> {{ r.address }}{% if r.options %}<div class="text-body-secondary">{{ r.options }}</div>{% endif %}
+                        {% if r.own_login %}<div>Own login: {% if r.login and r.login.set %}<span class="badge bg-success">stored</span> {{ r.login.user }}{% elif r.login and r.login.lost %}<span class="badge bg-warning text-dark">cannot be read</span>{% else %}<span class="badge bg-secondary">not stored</span>{% endif %} <span class="text-body-secondary">(<code>{{ r.cred_file }}</code>)</span></div>{% endif %}
+                        {% if r.alert_free_gb or r.alert_free_percent %}<div class="text-body-secondary">Warns under {% if r.alert_free_gb %}{{ r.alert_free_gb }} GB{% endif %}{% if r.alert_free_gb and r.alert_free_percent %} or {% endif %}{% if r.alert_free_percent %}{{ r.alert_free_percent }}% free{% endif %}</div>{% endif %}</td>
                     <td class="small"><code>{{ r.mount_point }}</code></td>
                     <td class="small">
                         {% for w in r.seen_by %}
                         <div class="{{ '' if w.online else 'text-body-secondary' }}"><span class="badge bg-{{ w.color }}{% if w.color == 'warning' %} text-dark{% endif %}" title="{{ w.message or '' }}">{{ w.label }}</span> {{ w.worker }}{% if w.free and w.online %} <span class="text-body-secondary">&middot; {{ w.free }} free</span>{% endif %}</div>
                         {% else %}<span class="text-body-secondary">No workers yet</span>{% endfor %}
+                        {% if r.speedtest %}<div class="mt-1 border-top pt-1" data-speedtest-result>
+                            {% if r.speedtest.status == 'done' %}<strong>Speed test</strong> ({{ r.speedtest.when }}, {{ r.speedtest.worker or 'a worker' }}): write {{ r.speedtest.write_mb_s }} MB/s, read {{ r.speedtest.read_mb_s }} MB/s{% if r.speedtest.mixed_read_mb_s %}; both at once {{ r.speedtest.mixed_write_mb_s }} / {{ r.speedtest.mixed_read_mb_s }} MB/s{% endif %}.<div class="text-body-secondary">{{ r.speedtest.verdict }}</div>
+                            {% elif r.speedtest.status in ('queued', 'running') %}<span class="badge bg-info text-dark">Speed test {{ r.speedtest.status }}</span>
+                            {% else %}<span class="badge bg-danger">Speed test {{ r.speedtest.status }}</span> {{ r.speedtest.error or '' }}{% endif %}</div>{% endif %}
                     </td>
                     <td class="small">
                         {% for label, path in [('Jellyfin', r.jellyfin_path), ('Radarr', r.radarr_path), ('Sonarr', r.sonarr_path)] if path %}<div>{{ label }}: <code>{{ path }}</code></div>{% endfor %}
@@ -32,7 +41,10 @@
                     </td>
                     <td class="pe-4 text-end text-nowrap">
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-edit-share="{{ r.id }}"
-                                data-values="{{ {'name': r.name, 'label': r.label or '', 'protocol': r.protocol, 'host': r.host or '', 'share': r.share, 'options': r.options, 'mount_point': r.mount_point, 'jellyfin_path': r.jellyfin_path or '', 'radarr_path': r.radarr_path or '', 'sonarr_path': r.sonarr_path or '', 'jellyfin_extra_paths': r.jellyfin_extra_paths or ''}|tojson|forceescape }}">Edit</button>
+                                data-values="{{ {'name': r.name, 'label': r.label or '', 'protocol': r.protocol, 'host': r.host or '', 'share': r.share, 'options': r.options, 'mount_point': r.mount_point, 'jellyfin_path': r.jellyfin_path or '', 'radarr_path': r.radarr_path or '', 'sonarr_path': r.sonarr_path or '', 'jellyfin_extra_paths': r.jellyfin_extra_paths or '', 'own_login': r.own_login, 'alert_free_gb': r.alert_free_gb or '', 'alert_free_percent': r.alert_free_percent or ''}|tojson|forceescape }}">Edit</button>
+                        {% if r.own_login %}<button type="button" class="btn btn-sm btn-outline-secondary" data-login-share="{{ r.id }}" data-name="{{ r.name }}">Login</button>{% endif %}
+                        <div class="btn-group"><button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Speed test</button>
+                            <ul class="dropdown-menu dropdown-menu-end">{% for mb, label in [(256, '256 MB (quick)'), (1024, '1 GB'), (4096, '4 GB'), (10240, '10 GB (most reliable)')] %}<li><button type="button" class="dropdown-item" data-speedtest-share="{{ r.id }}" data-size="{{ mb }}">{{ label }}</button></li>{% endfor %}</ul></div>
                         <button type="button" class="btn btn-sm btn-outline-danger" data-delete-share="{{ r.id }}" data-name="{{ r.name }}">Remove</button>
                     </td>
                 </tr>
@@ -92,6 +104,14 @@
                     <div class="col-md-5 mb-3"><label for="shareMount" class="form-label">Mount point on the workers</label><input class="form-control" id="shareMount" required maxlength="200" placeholder="/mnt/tower/Media"><div class="form-text">The same folder on every worker.</div></div>
                     <div class="col-md-7 mb-3" data-network><label for="shareOptions" class="form-label">Mount options</label><input class="form-control" id="shareOptions" maxlength="200"><div class="form-text">Leave as is unless you know you need to change it. No user name or password here.</div></div>
                 </div>
+                <div class="row" data-network data-smb-only>
+                    <div class="col-12 mb-2"><div class="form-check"><input class="form-check-input" type="checkbox" id="shareOwnLogin"><label class="form-check-label" for="shareOwnLogin">This share has its own login (a NAS, not the Unraid server)</label></div>
+                        <div class="form-text">Workers get a separate credentials file for it, <code>/etc/synchub-&lt;name&gt;.cred</code>. After saving, use the Login button on the share to enter the user and password.</div></div>
+                </div>
+                <div class="row">
+                    <div class="col-md-6 mb-2"><label for="shareAlertGb" class="form-label small">Warn me when less than this much is free (GB)</label><input type="number" min="1" class="form-control form-control-sm" id="shareAlertGb" placeholder="empty = never"></div>
+                    <div class="col-md-6 mb-2"><label for="shareAlertPct" class="form-label small">... or less than this share of the share (%)</label><input type="number" min="1" max="90" class="form-control form-control-sm" id="shareAlertPct" placeholder="empty = never"></div>
+                </div>
                 <details class="mb-2">
                     <summary class="small">How Jellyfin, Radarr and Sonarr see this folder (optional)</summary>
                     <div class="row mt-2">
@@ -107,6 +127,21 @@
                 <div class="small text-danger" id="shareError" role="alert"></div>
             </div>
             <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success">Save</button></div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="rootLoginModal" tabindex="-1" aria-labelledby="rootLoginTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" id="rootLoginForm" autocomplete="off">
+            <div class="modal-header"><h5 class="modal-title" id="rootLoginTitle">Login for the share</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+            <div class="modal-body">
+                <p class="small text-body-secondary">Only for this share. Stored encrypted; the password is never shown again. Use an account that can do only what the workers need (read and write this one share).</p>
+                <div class="mb-2"><label class="form-label small mb-0" for="rootLoginUser">User</label><input class="form-control form-control-sm" id="rootLoginUser" required maxlength="100" autocomplete="off"></div>
+                <div class="mb-2"><label class="form-label small mb-0" for="rootLoginPassword">Password</label><input type="password" class="form-control form-control-sm" id="rootLoginPassword" required maxlength="200" autocomplete="new-password"></div>
+                <div class="small text-danger" id="rootLoginError" role="alert"></div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-outline-danger me-auto" id="rootLoginClear">Remove</button><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button><button type="submit" class="btn btn-success">Save login</button></div>
         </form>
     </div>
 </div>

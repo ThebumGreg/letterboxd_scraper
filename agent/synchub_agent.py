@@ -44,13 +44,13 @@ try:
 except ImportError:                        # pragma: no cover - exercised by tests that remove the module
     media_analysis = None
 
-__version__ = "1.9.17"      # kept equal to SyncHub's version (synchub/__init__.py); see docs/RELEASING.md
+__version__ = "1.9.18"      # kept equal to SyncHub's version (synchub/__init__.py); see docs/RELEASING.md
 PROTOCOL = 1                       # the SyncHub worker API version this agent speaks
 MARKER = ".synchub-root"
 IGNORE_FILE = ".ignore"           # an empty file with this name makes Jellyfin skip the folder
 GENERIC_ARTWORK = re.compile(r"^(poster|folder|cover|fanart|backdrop|banner|landscape|thumb|clearlogo|clearart|logo|disc)\.(jpg|jpeg|png|webp|tbn)$", re.I)
 VIDEO_EXTENSIONS = (".mkv", ".mp4", ".m4v", ".avi", ".mov", ".ts", ".m2ts", ".wmv", ".iso")
-OPS = ["copy", "rename", "delete_source", "hide_source", "unhide_source", "originals", "delete_hidden"]     # the operations (plan.op) every agent can do; scan, hash and convert are added when the analysis module and ffmpeg are there
+OPS = ["copy", "rename", "delete_source", "hide_source", "unhide_source", "originals", "delete_hidden", "speedtest"]     # the operations (plan.op) every agent can do; scan, hash and convert are added when the analysis module and ffmpeg are there
 FEATURES = ["profiles", "scale", "audio_add", "benchmark", "two_outputs", "aside"]   # plan fields this agent understands; a job that needs one is only given to an agent that lists it (see jobs.can_run). "dovi" is added when dovi_tool and mkvmerge work
 MANIFEST_VERSION = 1
 HASH_BUFFER = 8 * 1024 * 1024
@@ -535,7 +535,8 @@ def check_root(path, text, write_test=False):
         if found != text:
             out.update(state="wrong_marker", message=f"{path} is marked '{found}' but should be '{text}': the wrong share is mounted here.")
             return out
-        out["free_bytes"] = shutil.disk_usage(path).free
+        usage = shutil.disk_usage(path)
+        out["free_bytes"], out["total_bytes"] = usage.free, usage.total
         if write_test:
             probe = os.path.join(path, f".synchub-write-test-{os.getpid()}")
             try:
@@ -1838,7 +1839,7 @@ class JobRunner(threading.Thread):
         self.reporter.start()
         try:
             op = (self.job.get("plan") or {}).get("op")
-            work = {"copy": self.do_copy, "scan": self.do_scan, "hash": self.do_hash, "convert": self.do_convert, "preview": self.do_preview, "compress_test": self.do_compress_test, "quality": self.do_quality, "quality_ai": self.do_quality_ai, "rename": self.do_rename, "delete_source": self.do_delete_source, "hide_source": self.do_hide_source, "unhide_source": self.do_hide_source, "originals": self.do_originals, "delete_hidden": self.do_delete_hidden}.get(op)
+            work = {"copy": self.do_copy, "scan": self.do_scan, "hash": self.do_hash, "convert": self.do_convert, "preview": self.do_preview, "compress_test": self.do_compress_test, "quality": self.do_quality, "quality_ai": self.do_quality_ai, "rename": self.do_rename, "delete_source": self.do_delete_source, "hide_source": self.do_hide_source, "unhide_source": self.do_hide_source, "originals": self.do_originals, "delete_hidden": self.do_delete_hidden, "speedtest": self.do_speedtest}.get(op)
             if work is None or (op in ("scan", "hash", "convert", "preview", "compress_test", "quality", "quality_ai") and media_analysis is None):
                 raise JobFailure("unsupported_job", f"This agent ({__version__}) cannot do '{op or self.job.get('kind')}' jobs. Update the agent"
                                  + (" (media_analysis.py must be next to synchub_agent.py)." if op in ("scan", "hash", "convert", "preview", "compress_test", "quality", "quality_ai") else "."), retryable=False)
@@ -2194,6 +2195,102 @@ class JobRunner(threading.Thread):
         self.prune_empty(os.path.dirname(src), self.agent.roots.path(source["root"]))
         self.log.info(f"Deleted the source {source['rel']} ({human_bytes(stat.st_size)}); the library copy is verified")
         return {"op": "delete_source", "bytes": stat.st_size, "deleted": True}
+
+    # ---- speed test: write a file to a share, read it back with this PC's cache dropped, and (the real pattern of an offload) write one file while reading the other
+    SPEEDTEST_FOLDER = ".synchub-speedtest"
+    SPEEDTEST_BLOCK = 4 * 1024 * 1024
+
+    def speedtest_write(self, path, size, on_bytes=None):
+        """Writes `size` bytes of random data to `path`, flushed to the share. Returns (seconds, sha256)."""
+        block, digest, left = os.urandom(self.SPEEDTEST_BLOCK), hashlib.sha256(), size
+        started = time.monotonic()
+        with open(path, "wb") as handle:
+            while left > 0:
+                chunk = block if left >= len(block) else block[:left]
+                handle.write(chunk)
+                digest.update(chunk)
+                left -= len(chunk)
+                if on_bytes:
+                    on_bytes(len(chunk))
+            handle.flush()
+            os.fsync(handle.fileno())
+            try:
+                os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+            except (AttributeError, OSError):
+                pass
+        return time.monotonic() - started, digest.hexdigest()
+
+    def speedtest_read(self, path, on_bytes=None):
+        """Reads a file whole, asking the kernel to forget it as it goes so the numbers are the share's. Returns (seconds, sha256, bytes)."""
+        digest, total, started = hashlib.sha256(), 0, time.monotonic()
+        with open(path, "rb") as handle:
+            try:
+                os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+            except (AttributeError, OSError):
+                pass
+            while True:
+                block = handle.read(self.SPEEDTEST_BLOCK)
+                if not block:
+                    break
+                digest.update(block)
+                total += len(block)
+                try:
+                    os.posix_fadvise(handle.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+                except (AttributeError, OSError):
+                    pass
+                if on_bytes:
+                    on_bytes(len(block))
+        return time.monotonic() - started, digest.hexdigest(), total
+
+    def do_speedtest(self):
+        dest, plan = self.job.get("dest") or {}, self.job["plan"]
+        root = dest.get("root")
+        if not root:
+            raise JobFailure("bad_job", "A speed test needs a share to test.", retryable=False)
+        self.agent.monitor.require(root)
+        base = self.agent.roots.path(root)
+        size = max(16, min(int(plan.get("size_mb") or 1024), 20480)) * 1048576
+        folder = os.path.join(base, self.SPEEDTEST_FOLDER)
+        free = shutil.disk_usage(base).free
+        if free < size * 3:
+            raise JobFailure("transient", f"The share has {human_bytes(free)} free; the test needs about {human_bytes(size * 3)}. Use a smaller test size.")
+        first, second = os.path.join(folder, f"test-{self.job['id']}-a.bin"), os.path.join(folder, f"test-{self.job['id']}-b.bin")
+        done = {"bytes": 0}
+
+        def progress(label, fraction):
+            self.report_progress("verify", fraction, label, force=True)
+
+        def tick(_n):
+            self.reporter.check()
+        os.makedirs(folder, exist_ok=True)
+        try:
+            progress("Writing the test file", 0.05)
+            write_s, written = self.speedtest_write(first, size, tick)
+            progress("Reading it back", 0.35)
+            read_s, read_hash, got = self.speedtest_read(first, tick)
+            result = {"op": "speedtest", "root": root, "bytes": size, "write_mb_s": round(size / 1048576 / max(write_s, 0.001), 1), "read_mb_s": round(got / 1048576 / max(read_s, 0.001), 1),
+                      "verified": read_hash == written and got == size}
+            if not result["verified"]:
+                raise JobFailure("verification_failed", "The test file read back different from what was written. The share or the network is damaging data: do not use it until that is fixed.", retryable=False)
+            if plan.get("mixed", True):
+                progress("Writing one file while reading the other", 0.65)
+                out = {}
+                writer = threading.Thread(target=lambda: out.update(w=self.speedtest_write(second, size)), daemon=True)
+                started = time.monotonic()
+                writer.start()
+                mixed_read = self.speedtest_read(first, tick)
+                writer.join()
+                span = max(time.monotonic() - started, 0.001)
+                result.update(mixed_write_mb_s=round(size / 1048576 / max(out.get("w", (span,))[0], 0.001), 1), mixed_read_mb_s=round(mixed_read[2] / 1048576 / max(mixed_read[0], 0.001), 1))
+            self.log.info(f"Speed test of {root}: write {result['write_mb_s']} MB/s, read {result['read_mb_s']} MB/s" + (f", both at once {result.get('mixed_write_mb_s')} / {result.get('mixed_read_mb_s')} MB/s" if "mixed_read_mb_s" in result else ""))
+            return result
+        finally:
+            for path in (first, second):
+                self._remove(path)
+            try:
+                os.rmdir(folder)
+            except OSError:
+                pass
 
     # ---- delete a file that was hidden on its share (renamed to name.synchub-duplicate / .synchub-old / .synchub-hidden), after checking the film still has its other file
     HIDDEN_SUFFIXES = (".synchub-duplicate", ".synchub-old", ".synchub-hidden")

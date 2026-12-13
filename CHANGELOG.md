@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.9.18
+
+Update SyncHub first, then the workers (the setup script and the agent changed). Migration 059. Nothing changes for the shares you have.
+
+- **A share can have its own login.** For a NAS that is not the Unraid server: tick "This share has its own login" (or use **Add NAS share**), then enter the user and password with the **Login** button. Workers get a separate credentials file, `/etc/synchub-<name>.cred`; `setup-worker.sh` fetches it from SyncHub and writes it root-only. The Unraid login is never used for that share, and when every SMB share has its own login the script no longer asks for the Unraid user.
+- **Speed test.** A share's row has a Speed test button (256 MB to 10 GB). A worker writes a test file, reads it back with its cache dropped and then writes one file while reading the other; the result shows MB/s, pass marks (100 MB/s each way, 80 MB/s together) and how many streams of your highest-bitrate file the share can feed.
+- **Free space warning per share.** "Less than N GB" and/or "less than N percent" (Edit share). Workers now report each share's size as well as its free space.
+- **Add NAS share** fills in the form for a Synology share (name, SMB, mount point, Jellyfin path `/nas`, own login, space warnings). Docs: WORKERS.md section 3a.
+- Share problems (not mounted, no marker, read-only) were already reported to the administrators for every share; that covers the NAS too.
+
 ## 1.9.17
 
 Update SyncHub first, then the workers (the worker now decodes a converted file all the way through). Migration 058. Nothing is deleted any sooner than before: deleting originals is still Off until you choose 7, 14 or 30 days in Library > Options.
