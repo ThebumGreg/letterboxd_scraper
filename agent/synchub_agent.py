@@ -44,7 +44,7 @@ try:
 except ImportError:                        # pragma: no cover - exercised by tests that remove the module
     media_analysis = None
 
-__version__ = "1.9.16"      # kept equal to SyncHub's version (synchub/__init__.py); see docs/RELEASING.md
+__version__ = "1.9.17"      # kept equal to SyncHub's version (synchub/__init__.py); see docs/RELEASING.md
 PROTOCOL = 1                       # the SyncHub worker API version this agent speaks
 MARKER = ".synchub-root"
 IGNORE_FILE = ".ignore"           # an empty file with this name makes Jellyfin skip the folder
@@ -3008,7 +3008,7 @@ class JobRunner(threading.Thread):
         free = shutil.disk_usage(self.folder).free
         if free < size + SPACE_MARGIN:
             raise JobFailure("transient", f"Not enough free space on the work disk to convert this file: about {human_bytes(size)} is needed and {human_bytes(free)} is free.")
-        settings = self.media_settings({})
+        settings = self.media_settings({"integrity": "full"} if self.job["plan"].get("full_decode") else {})      # the verify gate asks for the whole converted file to be decoded (plan.full_decode)
         if not expected_duration:
             expected_duration = media_duration(media_analysis.run_ffprobe(settings, local))
         profile = clean_profile(profile)
@@ -3286,13 +3286,14 @@ class JobRunner(threading.Thread):
         got = media_duration(data)
         if expected_duration and got is not None and abs(got - expected_duration) > max(1.0, expected_duration * 0.005):
             problems.append(f"it is {got:.0f} s long but the source is {expected_duration:.0f} s")
+        integrity = None
         if not problems:
-            status, detail = media_analysis.decode_check(settings, path)
-            if status == media_analysis.INT_DECODE_ERROR:
+            integrity, detail = media_analysis.decode_check(settings, path)
+            if integrity == media_analysis.INT_DECODE_ERROR:
                 problems.append(f"it does not decode cleanly: {detail[:300]}")
         if problems:
             raise JobFailure("verification_failed", "The converted file failed its checks: " + "; ".join(problems))
-        return {"duration": got, **counts}
+        return {"duration": got, **counts, "integrity": integrity}
 
     def remux_dolby_vision(self, local, converted, expected_duration):
         """Dolby Vision profile 7 to 8.1 without re-encoding the picture: the video is streamed through dovi_tool (which drops the enhancement layer and rewrites the Dolby
@@ -3390,13 +3391,15 @@ class JobRunner(threading.Thread):
         got = media_duration(data)
         if expected_duration and got is not None and abs(got - expected_duration) > max(1.0, expected_duration * 0.005):
             problems.append(f"it is {got:.0f} s long but the source is {expected_duration:.0f} s")
+        integrity = None
         if not problems:
-            status, detail = media_analysis.decode_check(settings, path)
-            if status == media_analysis.INT_DECODE_ERROR:
+            integrity, detail = media_analysis.decode_check(settings, path)
+            if integrity == media_analysis.INT_DECODE_ERROR:
                 problems.append(f"it does not decode cleanly: {detail[:300]}")
         if problems:
             raise JobFailure("verification_failed", "The converted file failed its checks: " + "; ".join(problems))
-        return {"duration": got, "dv_profile": facts.get("dv_profile"), "dv_compat": facts.get("dv_compat"), "audio": counts(streams, "audio"), "subtitle": counts(streams, "subtitle")}
+        return {"duration": got, "dv_profile": facts.get("dv_profile"), "dv_compat": facts.get("dv_compat"), "video": counts(streams, "video"), "audio": counts(streams, "audio"), "subtitle": counts(streams, "subtitle"),
+                "integrity": integrity}
 
     # progress: copy in 0 - 45 %, copy out 45 - 90 %, reading the copy back to verify it 90 - 100 %
     BANDS = {"copy_in": (0.0, 0.45), "copy_out": (0.45, 0.90), "verify": (0.90, 1.0)}

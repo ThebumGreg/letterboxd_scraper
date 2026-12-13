@@ -77,8 +77,28 @@ The Record page's *Jobs for this file* lists every job, and the *History* lists 
 ## 6. Afterwards
 
 - Jellyfin is told to refresh, and Radarr/Sonarr are updated according to *Options > After migration*.
-- The original stays for the time you chose (Cleanup page), then is deleted.
+- The original stays for the time you chose (Options > "Delete the original after a library conversion"; at least 14 days after a conversion), then it goes through the **verify gate** (`synchub/library/gate.py`). Nothing is deleted before the gate passes **and** you approve.
 - The **After conversion** VMAF row on the Record page comes from the last finished conversion; it is blank when the profile's VMAF mode is off, the video was not re-encoded, or the picture is HDR.
+
+### The verify gate and the deletion of an original
+
+When an original's waiting time is over, SyncHub runs these checks again and keeps the answer (`library_verification`; one line each time the answer changes):
+
+| Check | Passes when |
+|---|---|
+| Copied | A copy or conversion finished and the destination is recorded. |
+| Source unchanged | The original is still the file that was copied. |
+| Hash | The worker read the new file back after writing it (cache dropped) and its sha256 matches. A copy checked by size only fails. |
+| Size (conversion) | The new file is between 2% and 105% of the original. |
+| Length (conversion) | Within 1 second or half a percent of the original. |
+| Streams (conversion) | It has a video and an audio track (the worker already refused any layout that differs from the plan). |
+| Decode (conversion) | The worker decoded the whole new file without an error (option, on). |
+| Quality (conversion) | VMAF at or above the floor and no part far under it (the compression test's "Borderline"). Not measurable for HDR or a worker without VMAF: shown as skipped unless the option makes it required. |
+| Jellyfin | Jellyfin lists the new path (option, on). Until it does the original waits. |
+
+A **plain copy needs no picture check**: the hash of what was read from the original equals the hash of what was read back from the destination, so the streams are identical.
+
+Result **passed**: the file is listed under Library > Options > *Ready to delete*; one button approves the batch (or *Delete now* on one file). **Failed**: the original is kept and the reasons show; *Keep* or *Release* work as before. **Blocked**: waiting for Jellyfin. After approval a worker deletes the original only after checking again that the new copy has the recorded size and hash and that the original is unchanged. Switch the approval off with the option "Ask me before any original is deleted".
 
 ## The Record page: what each field is and when it changes
 

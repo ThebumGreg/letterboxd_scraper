@@ -5,6 +5,11 @@ record. When the timer runs out, a `delete_source` job goes to a worker, which c
 the source is still the file that was copied, and only then deletes the source (and empties the folders it leaves behind, never the share
 itself). A person can keep a file's source for good, and turning the setting back to Off stops every pending deletion.
 
+**The verify gate** (`gate.py`) stands between a finished copy and its deletion. Before the delete job is queued every check is run again and recorded;
+a file that fails is kept and shows as failed with the reasons, a file Jellyfin does not list yet waits. With `delete_needs_approval` (on by default) a
+file that passed still waits after its timer for a person to approve it (the "Ready to delete" report in the Library options, or `delete_now` on one
+file), so nothing is deleted without a yes. A converted file's original waits at least `hold_days_convert` days.
+
 **Radarr and Sonarr** keep their own idea of where a title's file is. `arr_after_migration` says what they are told: nothing, the new location,
 stop monitoring, or (Radarr only) forget the title without touching any file. `arr_apply_when` says whether that happens right after the copy or
 only when the source is deleted. A rename inside a share is different: the file never leaves the share, so the new location is always passed on
@@ -16,7 +21,7 @@ import re
 from datetime import datetime, timedelta
 
 from synchub import db, jobs, settings, storage
-from synchub.library import store
+from synchub.library import gate, store
 from synchub.library import vocab as v
 
 logger = logging.getLogger(__name__)
@@ -31,6 +36,21 @@ def source_days(conn=None):
         return int(settings.get("source_delete_after_days", conn=conn))
     except ValueError:
         return 0
+
+
+def needs_approval(conn=None):
+    return settings.get("delete_needs_approval", conn=conn) != "0"
+
+
+def hold_days(conn, how):
+    """How long the original waits after a verified job: the chosen days, and for a conversion at least `hold_days_convert` (0 stays Off)."""
+    days = source_days(conn)
+    if days <= 0 or how != "convert":
+        return days
+    try:
+        return max(days, int(settings.get("hold_days_convert", conn=conn)))
+    except ValueError:
+        return days
 
 
 def arr_mode(conn=None):
@@ -53,8 +73,9 @@ def after_migration(conn, record_id, job, now=None):
     how = job["plan"].get("op")
     if how == "rename":
         store.move_record(conn, record_id, job["dest_rel"])
-    days = source_days(conn)
-    values = {"source_delete_status": None, "source_delete_due_at": None, "source_delete_message": None, "source_deleted_at": None, "arr_status": None, "arr_message": None}
+    days = hold_days(conn, how)
+    values = {"source_delete_status": None, "source_delete_due_at": None, "source_delete_message": None, "source_deleted_at": None, "arr_status": None, "arr_message": None,
+              "gate_status": None, "gate_checked_at": None, "gate_message": None, "delete_approved_at": None, "delete_approved_by": None}
     deleting = how in ("copy", "convert") and not _same_file(job) and not job["plan"].get("replace") and days > 0
     if deleting:
         values.update(source_delete_status="waiting", source_delete_due_at=_later(now, days), source_delete_message=f"The source is deleted {days} days after the copy was verified.")
@@ -75,22 +96,61 @@ def after_migration(conn, record_id, job, now=None):
 
 # ---------------------------------------------------------------- deleting the source
 def sweep(conn, now=None):
-    """Queues the deletion job of every source whose timer has run out. Does nothing while the setting is Off. Returns how many were queued."""
+    """Looks at every source whose timer has run out. Does nothing while the setting is Off. Each one is checked by the gate: a failure is kept and reported,
+    a file Jellyfin does not list yet keeps waiting, and a file that passed gets its deletion job only when it has been approved (or approval is switched off).
+    Returns how many deletion jobs were queued."""
     if source_days(conn) == 0:
         return 0
     now = now or db.now()
     due = conn.execute("SELECT id FROM library_file WHERE source_delete_status = 'waiting' AND source_delete_due_at <= ? AND migration_status = 'completed' "
                        "AND migrated_source_revision = source_revision ORDER BY id", (now,)).fetchall()
-    return sum(1 for r in due if queue_delete(conn, r["id"], now) is not None)
+    queued = 0
+    for r in due:
+        rec = store.get_record(conn, r["id"])
+        approved = bool(rec.get("delete_approved_at")) or not needs_approval(conn)
+        if (not approved or rec.get("gate_status") == "blocked") and rec.get("gate_status") in ("passed", "blocked") and _minutes_since(rec.get("gate_checked_at") or "", now) < GATE_RECHECK_MINUTES:
+            continue                                     # waiting for a person, and looked at a moment ago: no need to run the checks on every call
+        if queue_delete(conn, rec["id"], now, approved=approved) is not None:
+            queued += 1
+    return queued
 
 
-def queue_delete(conn, record_id, now=None):
+GATE_RECHECK_MINUTES = 10
+
+
+def _minutes_since(then, now):
+    try:
+        return (datetime.strptime(now, "%Y-%m-%d %H:%M:%S") - datetime.strptime(then, "%Y-%m-%d %H:%M:%S")).total_seconds() / 60
+    except ValueError:
+        return GATE_RECHECK_MINUTES
+
+
+def check(conn, record_id, now=None):
+    """Runs the gate on one file and saves the outcome. A failed result stops the pending deletion (status 'failed', with the reasons)."""
+    rec = store.get_record(conn, record_id)
+    outcome = gate.record(conn, rec, gate.evaluate(conn, rec), now)
+    if outcome["result"] == "failed" and rec["source_delete_status"] in ("waiting", "queued"):
+        store._update(conn, record_id, {"source_delete_status": "failed", "source_delete_message": "Kept: " + outcome["message"], "delete_approved_at": None, "delete_approved_by": None})
+        store.event(conn, record_id, "system", "source_delete_gate_failed", None, {"message": outcome["message"]})
+    return outcome
+
+
+def queue_delete(conn, record_id, now=None, approved=True):
+    """Queues the deletion job of one source after the gate passes (and, when `approved` is not true, only reports). Returns the job id, or None when nothing was queued."""
     rec = store.get_record(conn, record_id)
     if rec is None or rec["source_delete_status"] != "waiting" or not rec.get("migration_destination_path") or ":" not in rec["migration_destination_path"]:
         return None
+    outcome = check(conn, record_id, now)
+    if outcome["result"] != "passed":
+        if outcome["result"] == "blocked":
+            store._update(conn, record_id, {"source_delete_message": "Waiting: " + outcome["message"]})
+        return None
+    if not approved:
+        store._update(conn, record_id, {"source_delete_message": "Every check passed. Waiting for your approval to delete it."})
+        return None
     dest_root, dest_rel = rec["migration_destination_path"].split(":", 1)
     plan = {"op": "delete_source", "revision": rec["source_revision"], "source_size": rec["size_bytes"], "source_mtime": rec["mtime"],
-            "dest_size": rec.get("migrated_dest_size"), "dest_sha256": rec.get("migrated_dest_sha256")}
+            "dest_size": rec.get("migrated_dest_size"), "dest_sha256": rec.get("migrated_dest_sha256"), "verification": outcome["job_id"]}
     job_id = jobs.create(conn, "library", title=f"Delete source: {rec['file_name']}", ref=(SOURCE_REF, record_id), source=(rec["root_name"], rec["relative_path"]),
                          dest=(dest_root, dest_rel), plan=plan, need_bytes=0)
     store._update(conn, record_id, {"source_delete_status": "queued", "source_delete_message": "Queued for a worker."})
@@ -98,15 +158,62 @@ def queue_delete(conn, record_id, now=None):
     return job_id
 
 
+def approve(conn, record_id, by, now=None):
+    """A person says yes to deleting this original. The gate runs first; only a file that passed (or still waits for Jellyfin) can be approved."""
+    rec = store.get_record(conn, record_id)
+    if rec is None or rec["source_delete_status"] not in ("waiting", "failed"):
+        raise ValueError("This file has no original waiting to be deleted.")
+    outcome = gate.record(conn, rec, gate.evaluate(conn, rec), now)
+    if outcome["result"] == "failed":
+        raise ValueError("The checks failed, so the original is kept: " + outcome["message"])
+    store._update(conn, record_id, {"delete_approved_at": now or db.now(), "delete_approved_by": by})
+    store.event(conn, record_id, "user", "source_delete_approved", None, {"by": by, "gate": outcome["result"]})
+    return outcome["result"]
+
+
+def approve_ready(conn, by, ids=None, now=None):
+    """Approves every original whose timer is over and whose checks passed (or only those in `ids`). Returns how many were approved."""
+    done = 0
+    for item in ready(conn, now):
+        if item["gate_status"] == "passed" and (ids is None or item["id"] in ids):
+            store._update(conn, item["id"], {"delete_approved_at": now or db.now(), "delete_approved_by": by})
+            store.event(conn, item["id"], "user", "source_delete_approved", None, {"by": by, "batch": True})
+            done += 1
+    return done
+
+
+def ready(conn, now=None):
+    """The "Ready to delete" report: originals whose waiting time is over, with what the gate said. Checks are refreshed first (never queues anything)."""
+    now = now or db.now()
+    out = []
+    rows = conn.execute("SELECT id FROM library_file WHERE source_delete_status IN ('waiting', 'failed') AND source_delete_due_at IS NOT NULL AND source_delete_due_at <= ? "
+                        "AND migration_status = 'completed' ORDER BY source_delete_due_at, id", (now,)).fetchall()
+    for r in rows:
+        rec = store.get_record(conn, r["id"])
+        if rec["source_delete_status"] == "waiting":
+            check(conn, rec["id"], now)
+            rec = store.get_record(conn, rec["id"])
+        out.append({"id": rec["id"], "file_name": rec["file_name"], "root_name": rec["root_name"], "relative_path": rec["relative_path"], "size_bytes": rec["size_bytes"] or 0,
+                    "how": rec.get("migrated_how"), "destination": rec.get("migration_destination_path"), "due": rec.get("source_delete_due_at"),
+                    "gate_status": rec.get("gate_status"), "gate_message": rec.get("gate_message"), "approved": bool(rec.get("delete_approved_at")), "status": rec["source_delete_status"],
+                    "checks": (gate.history(conn, rec["id"], 1) or [{"checks": []}])[0]["checks"]})
+    return out
+
+
 def delete_now(conn, record_id, by):
     """Queues the deletion of this file's source right away (the same job, with the same checks, as when the timer runs out). Returns the job id."""
     rec = store.get_record(conn, record_id)
     if rec is None or rec["migration_status"] != "completed" or rec.get("migrated_how") not in ("copy", "convert") or rec["source_delete_status"] in ("queued", "deleted"):
         raise ValueError("There is no original left to delete for this file.")
-    store._update(conn, record_id, {"source_delete_status": "waiting", "source_delete_due_at": db.now(), "source_delete_message": f"Deleting now, asked by {by}."})
+    outcome = gate.evaluate(conn, rec)
+    if outcome["result"] != "passed":
+        gate.record(conn, rec, outcome)
+        raise ValueError("The original is kept, a check did not pass: " + outcome["message"])
+    store._update(conn, record_id, {"source_delete_status": "waiting", "source_delete_due_at": db.now(), "source_delete_message": f"Deleting now, asked by {by}.",
+                                    "delete_approved_at": db.now(), "delete_approved_by": by})          # asking for it is the approval
     job_id = queue_delete(conn, record_id)
     if job_id is None:
-        raise ValueError("The source cannot be deleted: the destination of the copy is not recorded.")
+        raise ValueError("The source cannot be deleted: " + (store.get_record(conn, record_id).get("source_delete_message") or "the destination of the copy is not recorded."))
     return job_id
 
 
@@ -127,8 +234,9 @@ def release(conn, record_id, by):
         raise ValueError("That file's source is not being kept.")
     if days == 0:
         raise ValueError("Source deletion is Off in the settings. Choose 7, 14 or 30 days first.")
-    store._update(conn, record_id, {"source_delete_status": "waiting", "source_delete_due_at": _later(db.now(), days),
-                                    "source_delete_message": f"The source is deleted {days} days from now."})
+    days = hold_days(conn, rec.get("migrated_how"))
+    store._update(conn, record_id, {"source_delete_status": "waiting", "source_delete_due_at": _later(db.now(), days), "delete_approved_at": None, "delete_approved_by": None,
+                                    "gate_status": None, "gate_message": None, "source_delete_message": f"The source is deleted {days} days from now, once the checks pass and you approve."})
     store.event(conn, record_id, "user", "source_delete_released", None, {"by": by, "days": days})
 
 
@@ -267,6 +375,12 @@ def summary(conn):
     counts = {r["source_delete_status"]: r["n"] for r in conn.execute("SELECT source_delete_status, COUNT(*) AS n FROM library_file WHERE source_delete_status IS NOT NULL GROUP BY source_delete_status")}
     nxt = conn.execute("SELECT MIN(source_delete_due_at) FROM library_file WHERE source_delete_status = 'waiting'").fetchone()[0]
     arr = {r["arr_status"]: r["n"] for r in conn.execute("SELECT arr_status, COUNT(*) AS n FROM library_file WHERE arr_status IS NOT NULL GROUP BY arr_status")}
-    return {"days": source_days(conn), "hide_source": settings.get("hide_source", conn=conn) == "1", "waiting": counts.get("waiting", 0), "queued": counts.get("queued", 0), "deleted": counts.get("deleted", 0), "held": counts.get("held", 0),
+    now = db.now()
+    ready_n = conn.execute("SELECT COUNT(*) FROM library_file WHERE source_delete_status = 'waiting' AND source_delete_due_at <= ? AND gate_status = 'passed' AND delete_approved_at IS NULL", (now,)).fetchone()[0]
+    blocked_n = conn.execute("SELECT COUNT(*) FROM library_file WHERE source_delete_status = 'waiting' AND source_delete_due_at <= ? AND gate_status = 'blocked'", (now,)).fetchone()[0]
+    return {"ready": ready_n, "blocked": blocked_n, "needs_approval": needs_approval(conn), "hold_days_convert": settings.get("hold_days_convert", conn=conn),
+            "gate_full_decode": settings.get("gate_full_decode", conn=conn) == "1", "gate_require_jellyfin": settings.get("gate_require_jellyfin", conn=conn) == "1",
+            "gate_require_vmaf": settings.get("gate_require_vmaf", conn=conn) == "1",
+            "days": source_days(conn), "hide_source": settings.get("hide_source", conn=conn) == "1", "waiting": counts.get("waiting", 0), "queued": counts.get("queued", 0), "deleted": counts.get("deleted", 0), "held": counts.get("held", 0),
             "failed": counts.get("failed", 0), "next_due": nxt, "arr_mode": arr_mode(conn), "arr_when": settings.get("arr_apply_when", conn=conn),
             "arr_failed": arr.get("failed", 0), "arr_waiting": arr.get("waiting", 0) + arr.get("due", 0)}
