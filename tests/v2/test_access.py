@@ -460,7 +460,7 @@ def test_the_menu_groups_workers_library_and_storage_and_tools_logs_and_payloads
     sign_in(browser, pid)
     shown = menu(text(browser.get("/")))
     assert shown["links"] == ["Dashboard", "Remote", "Settings"]
-    assert shown["dropdowns"] == {"Discover": ["New &amp; trending", "Find &amp; request", "My watchlist"], "Media": ["Library", "Cleanup", "Workers", "Jobs", "Storage", "Options", "Resolution Center", "Library check"],
+    assert shown["dropdowns"] == {"Discover": ["New &amp; trending", "Find &amp; request", "My watchlist"], "Media": ["Library", "Cleanup", "Workers", "Jobs", "Storage", "Options", "Offload", "Resolution Center", "Library check"],
                                   "System": ["Tools &amp; Operations", "Status", "Sessions", "Logs", "SyncHub data", "People", "Dynamic DNS", "Remote setup"]}
     page = text(browser.get("/"))
     assert re.findall(r'class="dropdown-header">(.*?)</h6>', page) == ["Matching", "Run", "Monitor", "Admin", "Remote"]
@@ -469,7 +469,7 @@ def test_the_menu_groups_workers_library_and_storage_and_tools_logs_and_payloads
 def test_the_menu_shows_only_what_the_person_may_open(browser, people):
     sign_in(browser, people["cara"], "1357")
     shown = menu(text(browser.get("/library")))
-    assert shown == {"links": [], "dropdowns": {"Media": ["Library", "Cleanup", "Workers", "Jobs", "Options", "Library check"], "System": ["Remote setup"]}}
+    assert shown == {"links": [], "dropdowns": {"Media": ["Library", "Cleanup", "Workers", "Jobs", "Options", "Offload", "Library check"], "System": ["Remote setup"]}}
     sign_in(browser, people["bob"], "2468")
     assert menu(text(browser.get("/"))) == {"links": ["Dashboard"], "dropdowns": {"Discover": ["New &amp; trending", "Find &amp; request"]}}
 

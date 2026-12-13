@@ -44,7 +44,7 @@ try:
 except ImportError:                        # pragma: no cover - exercised by tests that remove the module
     media_analysis = None
 
-__version__ = "1.9.18"      # kept equal to SyncHub's version (synchub/__init__.py); see docs/RELEASING.md
+__version__ = "1.9.19"      # kept equal to SyncHub's version (synchub/__init__.py); see docs/RELEASING.md
 PROTOCOL = 1                       # the SyncHub worker API version this agent speaks
 MARKER = ".synchub-root"
 IGNORE_FILE = ".ignore"           # an empty file with this name makes Jellyfin skip the folder
@@ -2082,7 +2082,7 @@ class JobRunner(threading.Thread):
         digest = self.stage_info("copy_in")["sha256"]
         out_seconds = self.copy_out(local, dst, size, digest, stat.st_mtime_ns)
         elapsed = time.monotonic() - t0
-        result = {"op": "copy", "bytes": size, "sha256": digest, "verified": "sha256" if self.cfg.verify == "hash" else "size", "seconds": round(elapsed, 1),
+        result = {"op": "copy", "bytes": size, "sha256": digest, "verified": "sha256" if self.cfg.verify == "hash" else "size", "seconds": round(elapsed, 1), "source_links": stat.st_nlink,
                   "copy_in_mb_s": round(size / 1048576 / in_seconds, 1) if in_seconds else None, "copy_out_mb_s": round(size / 1048576 / out_seconds, 1) if out_seconds else None}
         self.log.info(f"Copied {human_bytes(size)} and verified it ({result['verified']}) in {human_duration(elapsed)}", **{k: v for k, v in result.items() if k != "op"})
         return result

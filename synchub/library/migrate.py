@@ -156,7 +156,7 @@ def release_throttled(conn, cfg, batch=200):
         return 0
     made = 0
     rows = conn.execute(
-        """SELECT id FROM library_file WHERE approval_status = 'approved' AND migration_status = 'pending' AND migration_cancelled_at IS NULL AND missing_since IS NULL
+        """SELECT id FROM library_file WHERE approval_status = 'approved' AND migration_status = 'pending' AND migration_cancelled_at IS NULL AND missing_since IS NULL AND offload_batch_id IS NULL
              AND id NOT IN (SELECT ref_id FROM job WHERE ref_type = 'library_file' AND status IN ('queued', 'running', 'needs_review'))
              AND id NOT IN (SELECT library_file_id FROM convert_wait) ORDER BY id LIMIT ?""", (batch,)).fetchall()
     for r in rows:
@@ -177,9 +177,10 @@ def profile_for(conn, rec):
 TITLES = {"copy": "Copy", "convert": "Convert", "rename": "Rename"}
 
 
-def queue(conn, record_id, cfg, by="someone", force=False, checked=False):
+def queue(conn, record_id, cfg, by="someone", force=False, checked=False, dest_root=None):
     """Queues the processing job for an approved record. Returns the job id, or None when there is nothing to queue (not approved, already
-    migrated at this revision, cancelled and not yet approved or queued again (`force`), or a job is already waiting)."""
+    migrated at this revision, cancelled and not yet approved or queued again (`force`), or a job is already waiting). `dest_root` sends the file to that share
+    instead of the library's destination share (an offload batch does this)."""
     rec = store.get_record(conn, record_id)
     if rec is None or rec["approval_status"] != v.APPROVAL_APPROVED:
         return None
@@ -192,6 +193,8 @@ def queue(conn, record_id, cfg, by="someone", force=False, checked=False):
     from synchub import downloads, quality
     if downloads.busy(conn, rec):                                # the download pipeline is replacing this very file in place
         return None
+    if dest_root:
+        cfg = dataclasses.replace(cfg, destination_root=dest_root)
     try:
         profile = profile_for(conn, rec)
         rules = profiles.rules(conn, profile)
@@ -235,7 +238,7 @@ def queue_approved(conn, cfg, by="someone"):
     """Queues every approved file that has no job yet (approved before approvals queued work). A cancelled file is left alone until someone queues it
     again, and so is a failed one: both show on the page with their own Queue again button. Returns (queued, [(id, why)])."""
     queued, skipped = 0, []
-    rows = conn.execute("SELECT id FROM library_file WHERE approval_status = 'approved' AND migration_status = 'pending' AND migration_cancelled_at IS NULL AND missing_since IS NULL ORDER BY id").fetchall()
+    rows = conn.execute("SELECT id FROM library_file WHERE approval_status = 'approved' AND migration_status = 'pending' AND migration_cancelled_at IS NULL AND missing_since IS NULL AND offload_batch_id IS NULL ORDER BY id").fetchall()
     for r in rows:
         try:
             if queue(conn, r["id"], cfg, by) is not None:
@@ -347,7 +350,7 @@ def queue_summary(conn):
         "SELECT j.status, COUNT(*) AS n FROM job j WHERE j.ref_type = ? AND j.id = (SELECT MAX(id) FROM job WHERE ref_type = ? AND ref_id = j.ref_id) GROUP BY j.status", (REF, REF))}
     cancelled = conn.execute("SELECT COUNT(*) FROM library_file WHERE approval_status = 'approved' AND migration_cancelled_at IS NOT NULL AND migration_status = 'pending'").fetchone()[0]
     unqueued = conn.execute(
-        """SELECT COUNT(*) FROM library_file f WHERE f.approval_status = 'approved' AND f.migration_status = 'pending' AND f.migration_cancelled_at IS NULL AND f.missing_since IS NULL
+        """SELECT COUNT(*) FROM library_file f WHERE f.approval_status = 'approved' AND f.migration_status = 'pending' AND f.migration_cancelled_at IS NULL AND f.missing_since IS NULL AND f.offload_batch_id IS NULL
            AND NOT EXISTS (SELECT 1 FROM job j WHERE j.ref_type = 'library_file' AND j.ref_id = f.id AND j.status IN ('queued', 'running', 'needs_review'))""").fetchone()[0]
     return {"queued": counts.get("queued", 0), "running": counts.get("running", 0), "waiting": counts.get("needs_review", 0),
             "failed": latest.get("failed", 0), "completed": conn.execute("SELECT COUNT(*) FROM library_file WHERE migration_status = 'completed'").fetchone()[0],

@@ -40,7 +40,8 @@ DEFAULTS = {
     # what Radarr/Sonarr are told about the move (none, update_location, unmonitor, remove) and when (right after the copy, or only when the source is deleted)
     "library_default_profile": "1", "source_delete_after_days": "0", "hidden_delete_after_days": "0", "hide_source": "1", "arr_after_migration": "none", "arr_apply_when": "after_copy",
     # the verify gate (synchub/library/gate.py): a person approves every deletion; a converted file's original waits at least this many days; a conversion must have been fully decoded; Jellyfin must list the new file
-    "delete_needs_approval": "1", "hold_days_convert": "14", "gate_full_decode": "1", "gate_require_jellyfin": "1", "gate_require_vmaf": "0",
+    "delete_needs_approval": "1", "hold_days_convert": "14", "gate_full_decode": "1", "gate_require_jellyfin": "1", "gate_require_vmaf": "0", "hold_days_copy": "0",
+    "offload_paused": "0", "offload_window_on": "1", "offload_window_start": "22:00", "offload_window_end": "01:30", "offload_concurrency": "1", "offload_gb_per_night": "0", "offload_pause_playing": "1", "offload_reserve_gb": "200",
     # UniFi Protect cameras on the TV remote: the console, the worker that runs the go2rtc relay and the app that shows a camera full screen (docs/CAMERAS.md)
     "protect_enabled": "0", "protect_host": "", "protect_verify_tls": "0", "protect_quality": "medium", "protect_relay_worker": "", "protect_relay_host": "", "protect_relay_addr": "", "protect_viewer_app": "org.videolan.vlc", "protect_cameras": "", "protect_stream_type": "mp4",
     # the morning TV dashboard (docs/TV_DASHBOARD.md) and the UniFi Network connection it uses to see a phone leave the Wi-Fi
