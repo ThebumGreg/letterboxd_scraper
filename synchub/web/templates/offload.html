@@ -1,0 +1,143 @@
+<!-- synchub/web/templates/offload.html: Library > Offload. Move a folder of one share to another (the NAS) at night, a pilot first. Rules: synchub/library/offload.py -->
+{% extends "base.html" %}
+{% block title %}Offload{% endblock %}
+
+{% block content %}
+{% set active = 'library' %}{% include "_media_nav.html" %}
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+    <div>
+        <h2 class="mb-1">Offload</h2>
+        <p class="text-body-secondary mb-0">Moves a folder of one share to another share (the NAS) exactly as the files are: no compression, no Dolby Vision change, no audio change. It runs a few files at a time inside the night window. A copy is read back and checked before anything else happens, and an original is deleted only after the checks pass and you approve it (Library &gt; Options &gt; Ready to delete).</p>
+    </div>
+    <div class="form-check form-switch fs-5"><input class="form-check-input" type="checkbox" id="pauseAll" role="switch"><label class="form-check-label" for="pauseAll">Paused</label></div>
+</div>
+<div id="msg" class="alert d-none" role="status"></div>
+<div id="state" class="alert alert-secondary" role="status"></div>
+
+<section class="card mb-4"><div class="card-body">
+    <h3 class="h5">New batch</h3>
+    <div class="row g-2 align-items-end">
+        <div class="col-md-3"><label class="form-label small" for="src">Move from</label><select class="form-select" id="src"></select></div>
+        <div class="col-md-3"><label class="form-label small" for="folder">Folder (empty = the whole share)</label><input class="form-control" id="folder" placeholder="Movies" list="folders"><datalist id="folders"></datalist></div>
+        <div class="col-md-3"><label class="form-label small" for="dest">Move to</label><select class="form-select" id="dest"></select></div>
+        <div class="col-md-3"><label class="form-label small" for="bname">Batch name</label><input class="form-control" id="bname" placeholder="Movies pilot"></div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="pilot" checked><label class="form-check-label" for="pilot">Pilot first: a few titles spread over the sizes, then stop for my review</label></div>
+        <div><label class="form-label small mb-0" for="pcount">Pilot size</label> <input type="number" class="form-control form-control-sm d-inline-block" id="pcount" value="5" min="1" max="10" style="width:5rem"></div>
+        <button class="btn btn-outline-secondary" id="previewBtn" type="button">Preview</button>
+        <button class="btn btn-primary" id="createBtn" type="button">Make batch</button>
+    </div>
+    <div id="previewOut" class="small mt-3"></div>
+</div></section>
+
+<section id="batches" class="mb-4"></section>
+
+<section class="card mb-4"><div class="card-body">
+    <h3 class="h5">Night rules</h3>
+    <div class="row g-2">
+        <div class="col-6 col-md-2"><label class="form-label small" for="s_start">Window opens</label><input class="form-control" id="s_start" placeholder="22:00"></div>
+        <div class="col-6 col-md-2"><label class="form-label small" for="s_end">Window closes</label><input class="form-control" id="s_end" placeholder="01:30"></div>
+        <div class="col-6 col-md-2"><label class="form-label small" for="s_conc">Files at once</label><select class="form-select" id="s_conc"><option>1</option><option>2</option></select></div>
+        <div class="col-6 col-md-2"><label class="form-label small" for="s_cap">GB per night (0 = no limit)</label><input type="number" class="form-control" id="s_cap" min="0"></div>
+        <div class="col-6 col-md-2"><label class="form-label small" for="s_reserve">Keep this many GB free</label><input type="number" class="form-control" id="s_reserve" min="0"></div>
+        <div class="col-6 col-md-2"><label class="form-label small" for="s_hold">Wait days after a copy</label><input type="number" class="form-control" id="s_hold" min="0" max="365"></div>
+    </div>
+    <div class="d-flex flex-wrap gap-4 mt-3 align-items-center">
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="s_won"><label class="form-check-label" for="s_won">Only inside the window</label></div>
+        <div class="form-check"><input class="form-check-input" type="checkbox" id="s_play"><label class="form-check-label" for="s_play">Pause while someone watches Jellyfin</label></div>
+        <button class="btn btn-sm btn-primary" id="saveRules" type="button">Save</button>
+    </div>
+    <p class="small text-body-secondary mt-2 mb-0">The wait after a copy uses the longer of this and Library &gt; Options &gt; &ldquo;delete originals after&rdquo; (Off keeps originals for ever).</p>
+</div></section>
+
+<section class="card mb-4"><div class="card-body">
+    <div class="d-flex justify-content-between"><h3 class="h5">What is on each share</h3><button class="btn btn-sm btn-outline-secondary" id="invBtn" type="button">Load</button></div>
+    <div class="table-responsive"><table class="table table-sm" id="inv"><thead><tr><th>Share</th><th>Folder</th><th class="text-end">Files</th><th class="text-end">GB</th><th class="text-end">Duplicates</th><th class="text-end">Not analysed</th><th class="text-end">In a batch</th><th class="text-end">Copied</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(() => {
+    const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+    const $ = (id) => document.getElementById(id);
+    const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+    const say = (text, ok) => { const m = $('msg'); m.textContent = text; m.className = 'alert alert-' + (ok ? 'success' : 'danger'); };
+    const call = async (url, body) => {
+        try {
+            const res = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf }, body: JSON.stringify(body) });
+            return await res.json();
+        } catch (e) { return { ok: false, message: 'Could not reach the server.' }; }
+    };
+    const gb = (n) => (n / 1e9).toFixed(1) + ' GB';
+    let data = null, filled = false;
+
+    function render() {
+        const w = data.window;
+        $('pauseAll').checked = data.paused;
+        const st = $('state');
+        st.className = 'alert alert-' + (data.reasons.length ? 'warning' : 'success');
+        st.textContent = (data.reasons.length ? 'Not moving now: ' + data.reasons.join(' ') : 'Ready: the next file starts as soon as a worker is free.')
+            + ' Today’s night: ' + data.night_gb + ' GB released' + (data.cap_gb ? ' of ' + data.cap_gb : '') + '. Running: ' + data.active + ' of ' + data.concurrency + '.';
+        if (!filled) {
+            filled = true;
+            for (const id of ['src', 'dest']) { $(id).replaceChildren(...data.roots.map(r => { const o = el('option', r.label); o.value = r.name; return o; })); }
+            const s = data.settings;
+            $('s_start').value = s.offload_window_start; $('s_end').value = s.offload_window_end; $('s_conc').value = s.offload_concurrency; $('s_cap').value = s.offload_gb_per_night;
+            $('s_reserve').value = s.offload_reserve_gb; $('s_hold').value = s.hold_days_copy; $('s_won').checked = s.offload_window_on === '1'; $('s_play').checked = s.offload_pause_playing === '1';
+        }
+        const box = $('batches'); box.replaceChildren();
+        if (!data.batches.length) box.append(el('p', 'No batches yet.', 'text-body-secondary'));
+        for (const b of data.batches) {
+            const c = b.counts, card = el('div', undefined, 'card mb-3'), body = el('div', undefined, 'card-body'); card.append(body);
+            const head = el('div', undefined, 'd-flex flex-wrap align-items-center gap-2 mb-2');
+            head.append(el('h3', b.name, 'h5 mb-0'), el('span', b.status === 'review' ? 'pilot done: check it' : b.status, 'badge bg-' + ({running: 'primary', review: 'warning text-dark', done: 'success', stopped: 'secondary', paused: 'secondary'}[b.status] || 'secondary')));
+            head.append(el('span', b.source_root + ':' + (b.folder || '/') + ' → ' + b.dest_root + (b.dest_free_gb !== null ? ' (' + b.dest_free_gb + ' GB free there)' : ''), 'small text-body-secondary'));
+            body.append(head);
+            body.append(el('p', c.files + ' files, ' + gb(c.bytes) + '. Copied ' + c.copied + ' (' + gb(c.copied_bytes) + '), copying ' + c.running + ', queued ' + c.queued + ', waiting for tonight ' + c.waiting + ', failed ' + c.failed + (c.cancelled ? ', cancelled ' + c.cancelled : '') + '. Checks: ' + c.gate_passed + ' passed, ' + c.gate_blocked + ' waiting, ' + c.gate_failed + ' failed. Originals deleted: ' + c.deleted + '.', 'mb-2'));
+            const bar = el('div', undefined, 'progress mb-3'); const fill = el('div', undefined, 'progress-bar'); fill.style.width = (c.files ? Math.round(100 * c.copied / c.files) : 0) + '%'; bar.append(fill); body.append(bar);
+            const row = el('div', undefined, 'd-flex flex-wrap gap-2 align-items-center');
+            const btn = (label, action, cls, confirmText) => { const x = el('button', label, 'btn btn-sm ' + (cls || 'btn-outline-secondary')); x.type = 'button';
+                x.onclick = async () => { if (confirmText && !confirm(confirmText)) return; const r = await call('/api/library/offload/' + b.id + '/' + action, {}); say(r.message, r.ok); load(); }; return x; };
+            if (b.status === 'review') row.append(btn('Release the rest of the folder', 'release', 'btn-primary', 'Add every other eligible file of this folder? They still move only inside the night window.'));
+            if (b.status === 'running') row.append(btn('Pause', 'pause'));
+            if (b.status === 'paused') row.append(btn('Resume', 'resume'));
+            if (['running', 'paused', 'review'].includes(b.status)) row.append(btn('Stop', 'stop', 'btn-outline-danger', 'Stop this batch? Files that have not started become undecided again. Copies already made stay.'));
+            if (c.failed) row.append(btn('Retry failed now', 'retry'));
+            const csv = el('a', 'Download log (CSV)', 'btn btn-sm btn-outline-secondary'); csv.href = '/library/offload/' + b.id + '/report.csv'; row.append(csv);
+            body.append(row);
+            if (c.copied) {
+                const snap = el('div', undefined, 'form-check mt-3'); const cb = el('input'); cb.type = 'checkbox'; cb.className = 'form-check-input'; cb.id = 'snap' + b.id; cb.checked = !!b.snapshot_confirmed_at; cb.disabled = !!b.snapshot_confirmed_at;
+                cb.onchange = async () => { const r = await call('/api/library/offload/' + b.id + '/snapshot', {}); say(r.message, r.ok); load(); };
+                const lab = el('label', b.snapshot_confirmed_at ? 'Snapshot confirmed ' + b.snapshot_confirmed_at + ' by ' + b.snapshot_confirmed_by + '.' : 'I took a snapshot of the NAS after these copies were verified. Originals cannot be deleted until this is ticked.', 'form-check-label'); lab.htmlFor = cb.id;
+                snap.append(cb, lab); body.append(snap);
+            }
+            box.append(card);
+        }
+    }
+    async function load() { const r = await call('/api/library/offload'); if (r.ok) { data = r; render(); } }
+
+    const opts = () => ({ source: $('src').value, folder: $('folder').value, dest: $('dest').value, name: $('bname').value, pilot: $('pilot').checked, count: Number($('pcount').value) || 5 });
+    $('previewBtn').onclick = async () => {
+        const r = await call('/api/library/offload/preview', opts()); const out = $('previewOut'); out.replaceChildren();
+        if (!r.ok) { out.textContent = r.message || 'Failed.'; return; }
+        out.append(el('div', r.eligible + ' files (' + gb(r.eligible_bytes) + ') can be moved. This batch would take ' + r.chosen_count + ' (' + gb(r.chosen_bytes) + ').'));
+        const sk = Object.entries(r.skipped); if (sk.length) out.append(el('div', 'Left out: ' + sk.map(([why, n]) => n + ' ' + why).join('; ') + '.', 'text-body-secondary'));
+        const ul = el('ul', undefined, 'mb-0'); for (const f of r.chosen) ul.append(el('li', f.path + ' (' + gb(f.size_bytes) + ')')); out.append(ul);
+    };
+    $('createBtn').onclick = async () => { const r = await call('/api/library/offload/create', opts()); say(r.message, r.ok); if (r.ok) load(); };
+    $('pauseAll').onchange = async (e) => { await call('/api/library/offload/settings', { offload_paused: e.target.checked ? '1' : '0' }); load(); };
+    $('saveRules').onclick = async () => {
+        const r = await call('/api/library/offload/settings', { offload_window_start: $('s_start').value, offload_window_end: $('s_end').value, offload_concurrency: $('s_conc').value, offload_gb_per_night: $('s_cap').value,
+            offload_reserve_gb: $('s_reserve').value, hold_days_copy: $('s_hold').value, offload_window_on: $('s_won').checked ? '1' : '0', offload_pause_playing: $('s_play').checked ? '1' : '0' });
+        say(r.message, r.ok); load();
+    };
+    $('invBtn').onclick = async () => {
+        const r = await call('/api/library/offload/inventory'); const tb = $('inv').querySelector('tbody'); tb.replaceChildren();
+        for (const x of r.rows || []) { const tr = el('tr'); for (const [k, num] of [['root'], ['folder'], ['files', 1], ['gb', 1], ['duplicates', 1], ['not_analysed', 1], ['in_batch', 1], ['copied', 1]]) tr.append(el('td', String(x[k]), num ? 'text-end' : '')); tb.append(tr); }
+    };
+    load(); setInterval(load, 15000);
+})();
+</script>
+{% endblock %}

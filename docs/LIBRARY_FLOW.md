@@ -100,6 +100,10 @@ A **plain copy needs no picture check**: the hash of what was read from the orig
 
 Result **passed**: the file is listed under Library > Options > *Ready to delete*; one button approves the batch (or *Delete now* on one file). **Failed**: the original is kept and the reasons show; *Keep* or *Release* work as before. **Blocked**: waiting for Jellyfin. After approval a worker deletes the original only after checking again that the new copy has the recorded size and hash and that the original is unchanged. Switch the approval off with the option "Ask me before any original is deleted".
 
+### Offload batches (Media > Offload)
+
+A batch moves one folder of a share to another share exactly as the files are. Making it approves each eligible file with the built-in Move only profile and files it under the batch; those files are never queued by the ordinary paths (`queue_approved`, the conversions-at-once release). `offload.tick` runs at every worker poll and releases the next files as copy jobs to the batch's destination share, only when all of these hold: the pause switch is off, the night window is open, Jellyfin is not playing, fewer than "files at once" offload jobs are active, the GB-per-night cap leaves room (the first file of a night always goes) and the destination keeps its reserve free. A pilot batch stops in status `review` when its few files are finished. After each copy the normal verify gate runs, with two extra checks for offloaded files: the batch's snapshot must be confirmed by a person, and an original with other hard links is reported. Deleting still needs the "delete originals after" days, the hold (`hold_days_copy` for a copy) and a person's approval.
+
 ## The Record page: what each field is and when it changes
 
 | Field | Where it comes from | When it updates |

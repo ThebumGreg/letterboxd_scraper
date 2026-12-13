@@ -81,8 +81,26 @@ def evaluate(conn, rec):
     if how == "convert":
         checks.extend(_convert_checks(conn, rec, result))
 
+    checks.extend(_offload_checks(conn, rec, result))
     checks.append(_jellyfin_check(conn, rec))
     return _outcome(checks, job, dest=(rec["migration_destination_path"], size, digest))
+
+
+def _offload_checks(conn, rec, result):
+    """Extra checks for a file moved by an offload batch: a person must have confirmed a snapshot of the destination taken after the copies were verified
+    (the original is the only other copy until then), and a source that has other hard links is reported (deleting it frees no space until they go)."""
+    if not rec.get("offload_batch_id"):
+        return []
+    checks = []
+    batch = conn.execute("SELECT name, snapshot_confirmed_at FROM offload_batch WHERE id = ?", (rec["offload_batch_id"],)).fetchone()
+    if batch is None or not batch["snapshot_confirmed_at"]:
+        checks.append(_check("snapshot", PENDING, "Waiting for you to confirm a snapshot of the NAS taken after this batch was verified (Library > Offload)."))
+    else:
+        checks.append(_check("snapshot", OK, f"A snapshot was confirmed on {batch['snapshot_confirmed_at']}."))
+    links = result.get("source_links")
+    if isinstance(links, int) and links > 1:
+        checks.append(_check("links", SKIPPED, f"The original has {links} hard links (a download client may still seed it), so deleting this name frees no space until the others are gone."))
+    return checks
 
 
 def _convert_checks(conn, rec, result):

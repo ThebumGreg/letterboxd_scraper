@@ -10,7 +10,7 @@ from functools import wraps
 from flask import Response, g, jsonify, request
 
 from synchub import compression_test, downloads, db, jobs, pipeline_events, previews, protect, quality, states, storage, tasks, versions, workdrive, workers
-from synchub.library import cleanup, hide, migrate, scan
+from synchub.library import cleanup, hide, migrate, offload, scan
 from synchub.library import hidden as hidden_files
 
 logger = logging.getLogger(__name__)
@@ -192,6 +192,7 @@ def register(app):
             quality.sync_active(conn)
             compression_test.sync_active(conn)
             migrate.release_throttled(conn, scan.config(conn))                   # approved files held back by "Conversions at once" get their job as places free up
+            offload.tick(conn, scan.config(conn))                                # offload batches release their next files only inside the night window (library/offload.py)
             cleanup.sync_active(conn)
             for job in claimed:
                 logger.info(f"[jobs] job {job['id']} ({job['kind']}: {job['title']}) went to {worker['name']}, attempt {job['attempt']}")

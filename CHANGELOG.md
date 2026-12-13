@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.9.19
+
+Update SyncHub first, then the workers (the copy result gained a field). Migration 060. Nothing moves until you make a batch.
+
+- **Offload page (Media > Offload).** Moves a folder of one share to another (the NAS) *exactly as the files are*: the built-in Move only profile, so no compression, no Dolby Vision change, no audio change and no extra versions. A batch can start as a **pilot** (5 to 10 titles spread over the sizes), stops for your review, and the rest of the folder is released with one button.
+- **Night rules.** Files are released only inside a window (default 22:00 to 01:30), one or two at a time, within an optional GB per night, only while the destination keeps a reserve free, never while Jellyfin is playing, and never while the pause switch is on. Files with an exact duplicate, needing a manual review or already decided on the Library page are left out and counted.
+- **Per batch:** progress, pause, resume, stop (unstarted files go back to undecided), retry failed, a per-title CSV log, and the TFiles inventory (files, size, duplicates and more by top folder).
+- **Snapshot tick box.** The verify gate holds an offloaded original until you confirm a snapshot of the NAS taken after the copies were verified. The gate also reports an original that has other hard links.
+- **Wait after a copy** (`hold_days_copy`): a plain copy's original can wait longer than the "delete originals after" days. Deleting is still Off until you choose days, and each original still needs your approval.
+- Not included: new downloads are still replaced in place by the download pipeline; sending them to the NAS needs its own change.
+
 ## 1.9.18
 
 Update SyncHub first, then the workers (the setup script and the agent changed). Migration 059. Nothing changes for the shares you have.

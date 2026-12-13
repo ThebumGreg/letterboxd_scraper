@@ -45,7 +45,14 @@ def needs_approval(conn=None):
 def hold_days(conn, how):
     """How long the original waits after a verified job: the chosen days, and for a conversion at least `hold_days_convert` (0 stays Off)."""
     days = source_days(conn)
-    if days <= 0 or how != "convert":
+    if days <= 0:
+        return days
+    if how == "copy":                                     # a plain copy can wait longer than the others when asked (Options: "hold_days_copy")
+        try:
+            return max(days, int(settings.get("hold_days_copy", conn=conn)))
+        except ValueError:
+            return days
+    if how != "convert":
         return days
     try:
         return max(days, int(settings.get("hold_days_convert", conn=conn)))
