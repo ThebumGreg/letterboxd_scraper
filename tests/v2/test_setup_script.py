@@ -424,3 +424,43 @@ def test_the_login_can_be_saved_and_removed_on_the_storage_page_and_a_lost_key_i
 def test_a_checkout_in_a_temporary_folder_is_refused(tmp_path):
     text = (__import__("pathlib").Path(__file__).resolve().parents[2] / "agent" / "setup-worker.sh").read_text()
     assert "/tmp/*|/var/tmp/*" in text and "SYNCHUB_SETUP_ALLOW_TEMP_CHECKOUT" in text
+
+
+# ---------------------------------------------------------------- a share with its own login (a NAS)
+def add_nas(v2, pc):
+    with v2.connection() as conn:
+        root_id = storage.create(conn, {"name": "nasmedia", "protocol": "smb", "host": "192.168.1.20", "share": "NASMedia", "mount_point": pc.mount_point("nasmedia"), "own_login": "1"})
+    return root_id
+
+
+def test_a_share_with_its_own_login_gets_its_own_credentials_file(pc, v2):
+    root_id = add_nas(v2, pc)
+    with v2.connection() as conn:
+        storage.set_smb_login(conn, "synchub", 'nas"pass$,', "nasmedia")
+    done = pc.run()
+    assert done.returncode == 0, pc.out
+    mine = block(pc.fstab.read_text())
+    nas = next(line for line in mine if "NASMedia" in line)
+    assert "credentials=/etc/synchub-nasmedia.cred" in nas and "noserverino" in nas
+    own = pc.root / "synchub-nasmedia.cred"
+    assert own.read_text() == 'username=synchub\npassword=nas"pass$,\n' and stat.S_IMODE(own.stat().st_mode) == 0o600
+    assert pc.cred.read_text().startswith("username=unraid-user")                       # the Unraid login is untouched and not reused
+    assert "nas\"pass" not in pc.fstab.read_text() and root_id
+
+
+def test_a_share_with_its_own_login_but_none_stored_is_said_and_the_rest_still_works(pc, v2):
+    add_nas(v2, pc)
+    done = pc.run()
+    assert done.returncode == 3, pc.out                                                    # finished, with a warning
+    assert "has its own login, but none is stored in SyncHub" in pc.out
+    assert not (pc.root / "synchub-nasmedia.cred").exists() and pc.cred.exists()
+
+
+def test_the_unraid_login_is_not_asked_for_when_every_smb_share_has_its_own(pc, v2):
+    with v2.connection() as conn:
+        conn.execute("DELETE FROM storage_root WHERE name = 'media'")
+        storage.create(conn, {"name": "nasmedia", "protocol": "smb", "host": "192.168.1.20", "share": "NASMedia", "mount_point": pc.mount_point("nasmedia"), "own_login": "1"})
+        storage.set_smb_login(conn, "synchub", "pw", "nasmedia")
+    done = pc.run("--smb-user", "", "--smb-password", "")
+    assert done.returncode == 0, pc.out
+    assert not pc.cred.exists() and (pc.root / "synchub-nasmedia.cred").exists()

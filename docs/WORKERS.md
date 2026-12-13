@@ -56,6 +56,18 @@ The settings: **video encoder** (automatic, CPU only, or a given GPU type); **GP
 
 The Update and Restart buttons need the update timer on the PC (installed by the script). If a button says the timer has not checked in, run `sudo ./agent/auto-update.sh --install --dir /opt/synchub-worker` on it once.
 
+## 3a. A NAS as a share (its own login, speed test, low space)
+
+A Synology (or other) NAS is not the Unraid server, so its share can have **its own login**:
+
+1. **Storage > Add NAS share** fills in the form: name `nasmedia`, SMB, share `NASMedia`, mount `/mnt/tower/NASMedia`, options `vers=3.0`, Jellyfin sees it as `/nas`, own login ticked, a warning under 1000 GB or 10% free. Type the NAS address, change anything that differs, Save.
+2. **Login** on the share: the NAS account the workers use (read and write that one share). Stored encrypted like the Unraid login, never shown again.
+3. Run `setup-worker.sh` again on each worker (the Update button does not touch `/etc/fstab`). It adds the share to the SyncHub block of `/etc/fstab` with `credentials=/etc/synchub-nasmedia.cred`, fetches that file from SyncHub (mode 600, root only) and mounts it. A share with its own login never uses `/etc/synchub-smb.cred`; if every SMB share has its own login, the script no longer asks for the Unraid user at all. The mount options `noserverino`, `_netdev`, `nofail` and the automount options are the same as for the other shares; add `cache=none` in the share's mount options only if the speed test says it is not slower.
+4. Create the marker once, after the share is mounted: `sudo python3 synchub_agent.py --init-roots` (or the setup script does it). Never on an empty unmounted folder.
+5. **Speed test** (on the share's row): a worker writes a test file (256 MB to 10 GB), reads it back with its own cache dropped, then writes one file while reading the other (what an offload does). Pass marks: 100 MB/s each way, 80 MB/s each way together. The result also says how many streams of your highest-bitrate file the share can feed. The test file is deleted afterwards.
+6. **Free space warnings** (Edit share): "less than N GB" and/or "less than N percent". The administrators are told once when it drops under, and once it is back above (with 10 percent slack).
+7. In Jellyfin add the NAS folders to your existing libraries (the container sees them under `/nas`, mounted read only). A film that moves to the NAS gets a new path, so its watch history starts again. SyncHub asks Jellyfin to scan after each job; live folder watching over a network mount is not reliable, so do not depend on it.
+
 ## 4. Updating
 
 - **From the Workers page:** the **Update** button above. Nothing else to do.

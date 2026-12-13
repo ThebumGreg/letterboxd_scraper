@@ -140,7 +140,7 @@ def describe_roots(w, names):
             out.append({"name": name, "label": "not reported", "color": "secondary", "message": None, "free": None})
             continue
         label, color = ROOT_STATES["ok"] if info.get("ok") is True else ROOT_STATES.get(info.get("state"), (str(info.get("state") or "unknown")[:24], "secondary"))
-        out.append({"name": name, "label": label, "color": color, "message": str(info.get("message") or "")[:300] or None, "free": _gb(info.get("free_bytes"))})
+        out.append({"name": name, "label": label, "color": color, "message": str(info.get("message") or "")[:300] or None, "free": _gb(info.get("free_bytes")), "total": _gb(info.get("total_bytes"))})
     return out
 
 

@@ -3,6 +3,7 @@
 Every call carries the worker's token (Authorization: Bearer ...). This is separate from the web pages: it is not behind the
 profile chooser, has no CSRF token and answers in JSON. A 409 means "that job is no longer yours: stop working on it".
 """
+import re
 import logging
 from functools import wraps
 
@@ -93,12 +94,14 @@ def register(app):
     def setup_file(filename):
         """One of this worker's setup files as plain text, for agent/setup-worker.sh: the same files as the Workers page's Setup dialog, but with the
         shares mounted by the PC itself (/etc/fstab) instead of by Docker. The caller proved it holds the token, so the token is in the text."""
-        if filename == "smb.cred":
+        own = re.fullmatch(r"smb-([a-z0-9][a-z0-9_-]{0,31})\.cred", filename)
+        if filename == "smb.cred" or own:
+            share = own.group(1) if own else None
             with db.connection() as conn:
-                text = storage.smb_cred_file(conn)
+                text = storage.smb_cred_file(conn, share)
             if text is None:
-                return _error("No share login is stored in SyncHub (Storage page, Share login).", 404)
-            logger.info(f"[workers] {g.worker['name']} fetched the share login")
+                return _error(f"No login is stored in SyncHub for {share} (Storage page, the share's own login)." if share else "No share login is stored in SyncHub (Storage page, Share login).", 404)
+            logger.info(f"[workers] {g.worker['name']} fetched the {share + ' share ' if share else 'share '}login")
             return Response(text, mimetype="text/plain")
         if filename not in storage.SETUP_ORDER:
             return _error(f"There is no setup file called '{filename}'.", 404)

@@ -93,7 +93,31 @@ def validate(data):
             raise StorageError(f"The path {label_text} sees must start with / (for example /data/media).")
         paths[key] = value.rstrip("/") or None if value else None
     paths["jellyfin_extra_paths"] = normalize_mappings(data.get("jellyfin_extra_paths"))
-    return {"name": name, "label": label, "protocol": protocol, "host": host or None, "share": share, "options": options, "mount_point": mount_point, **paths}
+    own_login = 1 if protocol == "smb" and str(data.get("own_login") or "0").lower() in ("1", "true", "yes", "on") else 0
+    if own_login and name == "smb":
+        raise StorageError("A share with its own login cannot be called 'smb' (that name is the shared login's file). Choose another name.")
+    alerts = {}
+    for key, label_text, high in (("alert_free_gb", "The free space limit in GB", 1_000_000), ("alert_free_percent", "The free space limit in percent", 90)):
+        raw = data.get(key)
+        if raw in (None, "", 0, "0"):
+            alerts[key] = None
+            continue
+        try:
+            number = int(raw)
+        except (TypeError, ValueError):
+            raise StorageError(f"{label_text} must be a whole number (leave it empty for no warning).")
+        if not 1 <= number <= high:
+            raise StorageError(f"{label_text} must be between 1 and {high:,}.")
+        alerts[key] = number
+    return {"name": name, "label": label, "protocol": protocol, "host": host or None, "share": share, "options": options, "mount_point": mount_point, "own_login": own_login, **alerts, **paths}
+
+
+DEFAULT_CRED_FILE = "/etc/synchub-smb.cred"
+
+
+def cred_path(root):
+    """The credentials file the workers' fstab line names for an SMB share: the shared login's file, or a file of its own for a share with its own login."""
+    return f"/etc/synchub-{root['name']}.cred" if root.get("own_login") else DEFAULT_CRED_FILE
 
 
 # ---------------------------------------------------------------- how another program sees a share
@@ -219,6 +243,14 @@ def update(conn, root_id, data):
     if cleaned["name"] != current["name"] and _in_use(conn, current["name"]):
         raise StorageError(f"Jobs are waiting or running on '{current['name']}'. Rename it when they have finished.")
     conn.execute(f"UPDATE storage_root SET {', '.join(f'{c} = ?' for c in cleaned)} WHERE id = ?", [*cleaned.values(), root_id])
+    if cleaned["name"] != current["name"]:                      # the share's own login is kept under its name
+        from synchub import settings
+        token = settings.get(_login_key(current["name"]), "", conn=conn)
+        if token:
+            settings.set_value(_login_key(cleaned["name"]), token, conn=conn)
+            clear_smb_login(conn, current["name"])
+    if not cleaned["own_login"] and current.get("own_login"):
+        clear_smb_login(conn, cleaned["name"])                   # back to the shared login: the stored one is not kept around
 
 
 def delete(conn, root_id):
@@ -229,6 +261,7 @@ def delete(conn, root_id):
     if waiting:
         raise StorageError(f"{waiting} job(s) are waiting or running on '{current['name']}'. Cancel them first.")
     conn.execute("DELETE FROM storage_root WHERE id = ?", (root_id,))
+    clear_smb_login(conn, current["name"])
 
 
 def for_agent(conn):
@@ -270,6 +303,64 @@ def queue_test_copy(conn, source_root, source_rel, dest_root, dest_rel, worker_i
                        dest=(dest_root, dest_rel), plan={"op": "copy"}, pinned_worker_id=worker_id)
 
 
+SPEEDTEST_SIZES = (256, 1024, 4096, 10240)           # MB a speed test may write
+
+
+def queue_speedtest(conn, root_id, size_mb=1024, worker_id=None):
+    """Asks a worker to write a test file to a share, read it back (cache dropped) and write and read at the same time. Returns the job id."""
+    from synchub import jobs
+    root = get(conn, root_id)
+    if root is None:
+        raise StorageError("That share no longer exists.")
+    try:
+        size_mb = int(size_mb)
+    except (TypeError, ValueError):
+        raise StorageError("Choose a test size.")
+    if size_mb not in SPEEDTEST_SIZES:
+        raise StorageError("Choose one of the listed test sizes.")
+    if worker_id is not None and not conn.execute("SELECT 1 FROM worker WHERE id = ? AND revoked_at IS NULL", (worker_id,)).fetchone():
+        raise StorageError("That worker no longer exists.")
+    busy = conn.execute("SELECT 1 FROM job WHERE ref_type = 'speedtest' AND ref_id = ? AND status IN ('queued', 'running')", (root_id,)).fetchone()
+    if busy:
+        raise StorageError(f"A speed test of {root['name']} is already waiting or running.")
+    return jobs.create(conn, "library", title=f"Speed test: {root['name']} ({size_mb} MB)", ref=("speedtest", root_id), dest=(root["name"], ".synchub-speedtest/test"),
+                       plan={"op": "speedtest", "size_mb": size_mb, "mixed": True}, pinned_worker_id=worker_id, max_attempts=1)
+
+
+def speedtest_summary(conn, root_id):
+    """The newest speed test of a share, as the Storage page shows it, with what the numbers mean for the biggest file in the Library. None when none was run."""
+    row = conn.execute("SELECT j.id, j.status, j.result, j.error, j.finished_at, j.created_at, w.name AS worker FROM job j LEFT JOIN worker w ON w.id = j.worker_id "
+                       "WHERE j.ref_type = 'speedtest' AND j.ref_id = ? ORDER BY j.id DESC LIMIT 1", (root_id,)).fetchone()
+    if row is None:
+        return None
+    out = {"job": row["id"], "status": row["status"], "worker": row["worker"], "when": (row["finished_at"] or row["created_at"] or "")[:16], "error": row["error"]}
+    try:
+        result = json.loads(row["result"]) if row["result"] else None
+    except ValueError:
+        result = None
+    if row["status"] == "done" and isinstance(result, dict):
+        out.update({k: result.get(k) for k in ("write_mb_s", "read_mb_s", "mixed_write_mb_s", "mixed_read_mb_s", "bytes")})
+        top = conn.execute("SELECT MAX(bitrate_kbps) FROM library_file WHERE bitrate_kbps IS NOT NULL AND missing_since IS NULL").fetchone()[0]
+        out["verdict"] = _speed_verdict(result, top)
+    return out
+
+
+def _speed_verdict(result, top_kbps):
+    """What the numbers mean: the pass marks are 100 MB/s each way on its own and 80 MB/s each way when writing one file while reading another (the pattern of an offload)."""
+    read, write = result.get("read_mb_s") or 0, result.get("write_mb_s") or 0
+    mixed_read, mixed_write = result.get("mixed_read_mb_s"), result.get("mixed_write_mb_s")
+    notes = []
+    if read < 100 or write < 100:
+        notes.append(f"Slower than expected for a 1 GbE link (aim for 100 MB/s each way; this was {read:g} reading and {write:g} writing). Check the cable, the switch and the mount options.")
+    elif mixed_read is not None and (mixed_read < 80 or mixed_write < 80):
+        notes.append(f"Fast on its own, but slower than 80 MB/s when reading and writing at once ({mixed_read:g} and {mixed_write:g}). An offload does both; expect it to take longer.")
+    else:
+        notes.append("Fast enough for an offload.")
+    if top_kbps and read:
+        notes.append(f"The highest bitrate in your Library is {top_kbps / 1000:.0f} Mbit/s; this share can feed about {int(read * 8 * 1000 // top_kbps)} such stream(s) at once.")
+    return " ".join(notes)
+
+
 # ---------------------------------------------------------------- setup files for a worker
 def _q(text):
     """A string for YAML: a JSON string is a valid double-quoted YAML scalar."""
@@ -286,6 +377,11 @@ def _is_ip(host):
         return True
     except ValueError:
         return False
+
+
+def _login_suffix(root):
+    """'' for the shared login, '_NASMEDIA' for a share with its own: the name of the .env variables a Docker-mounted worker reads."""
+    return "_" + root["name"].upper().replace("-", "_") if root.get("own_login") else ""
 
 
 def _volume_name(root):
@@ -329,7 +425,8 @@ def compose_file(worker_name, roots, host_mounts=False, relay=False):
             lines.append(f"  # {root['name']}: Docker hands this address to the kernel as written and only looks up names for NFS. If this mount fails, use the server's IP address.")
         options = [f"addr={root['host']}"]
         if root["protocol"] == "smb":
-            options += ["username=${SMB_USER}", "password=${SMB_PASSWORD}"]
+            suffix = _login_suffix(root)
+            options += [f"username=${{SMB_USER{suffix}}}", f"password=${{SMB_PASSWORD{suffix}}}"]
         if root["options"]:
             options.append(root["options"])
         device = f"//{root['host']}/{root['share']}" if root["protocol"] == "smb" else f":{root['share']}"
@@ -345,6 +442,9 @@ def env_file(worker_name, url, token, roots, host_mounts=False):
     if not host_mounts and any(r["protocol"] == "smb" for r in roots):
         lines += ["", "# The Unraid user that may read and write the shares (only for this Docker-mounted setup; setup-worker.sh gets the login stored on SyncHub's Storage page instead).",
                   "# In the password write $ as $$ and a comma as two commas. Keep this file private:  chmod 600 .env", "SMB_USER=", "SMB_PASSWORD="]
+        for root in roots:
+            if root["protocol"] == "smb" and root.get("own_login"):
+                lines += [f"# {root['name']} has a login of its own:", f"SMB_USER{_login_suffix(root)}=", f"SMB_PASSWORD{_login_suffix(root)}="]
     return "\n".join(lines) + "\n"
 
 
@@ -359,13 +459,14 @@ def fstab_lines(roots):
     """For a worker without Docker: the /etc/fstab lines that mount the shares. 'nofail' lets the PC boot without the server; the agent
     refuses to use a root that lacks its marker file, so an unmounted folder is never written to."""
     out = ["# Add to /etc/fstab, then:  sudo mkdir -p <each mount point>  &&  sudo mount -a",
-           "# SMB needs a credentials file (sudo nano /etc/synchub-smb.cred; sudo chmod 600 /etc/synchub-smb.cred) containing two lines:  username=...  and  password=..."]
+           "# SMB needs a credentials file (sudo nano /etc/synchub-smb.cred; sudo chmod 600 /etc/synchub-smb.cred) containing two lines:  username=...  and  password=...",
+           *[f"# {r['name']} has its own login: the same two lines go in {cred_path(r)} (mode 600)." for r in roots if r["protocol"] == "smb" and r.get("own_login")]]
     for root in roots:
         opts = [o for o in root["options"].split(",") if o]
         if root["protocol"] == "smb":
             if not any(o in ("serverino", "noserverino") for o in opts):
                 opts.append("noserverino")    # Unraid user shares hand out file ids that change; with serverino the folder then fails with "Stale file handle"
-            out.append(f"//{root['host']}/{_fstab_escape(root['share'])}  {root['mount_point']}  cifs  {','.join(['credentials=/etc/synchub-smb.cred', *opts, '_netdev', 'nofail'])}  0  0")
+            out.append(f"//{root['host']}/{_fstab_escape(root['share'])}  {root['mount_point']}  cifs  {','.join([f'credentials={cred_path(root)}', *opts, '_netdev', 'nofail'])}  0  0")
         elif root["protocol"] == "nfs":
             out.append(f"{root['host']}:{_fstab_escape(root['share'])}  {root['mount_point']}  nfs  {','.join([*opts, '_netdev', 'nofail'])}  0  0")
         else:
@@ -396,25 +497,32 @@ def setup_files(worker_name, url, token, roots, host_mounts=False, relay=False):
 LOGIN_KEY = "storage_smb_login"
 
 
-def set_smb_login(conn, user, password):
-    """Stores the Unraid user and password the workers mount SMB shares with. Encrypted; the password is never shown again."""
+def _login_key(root=None):
+    """The setting that holds a login: the shared one, or the one of a share that has its own."""
+    return f"{LOGIN_KEY}:{root}" if root else LOGIN_KEY
+
+
+def set_smb_login(conn, user, password, root=None):
+    """Stores the user and password the workers mount SMB shares with (the shared login, or `root`'s own). Encrypted; the password is never shown again."""
     from synchub import secrets_store, settings
     user, password = str(user or "").strip(), str(password or "")
     if not user or not password:
         raise StorageError("Enter both the user name and the password.")
     if "\n" in user + password or "\r" in user + password or len(user) > 100 or len(password) > 200:
         raise StorageError("The user name and password cannot contain a line break or be that long.")
-    settings.set_value(LOGIN_KEY, secrets_store.encrypt(json.dumps({"user": user, "password": password})), conn=conn)
+    if root and by_name(conn, root) is None:
+        raise StorageError("That share no longer exists.")
+    settings.set_value(_login_key(root), secrets_store.encrypt(json.dumps({"user": user, "password": password})), conn=conn)
 
 
-def clear_smb_login(conn):
-    conn.execute("DELETE FROM app_setting WHERE key = ?", (LOGIN_KEY,))
+def clear_smb_login(conn, root=None):
+    conn.execute("DELETE FROM app_setting WHERE key = ?", (_login_key(root),))
 
 
-def smb_login(conn):
+def smb_login(conn, root=None):
     """(user, password) or None when none is stored, or the key that encrypted it is gone."""
     from synchub import secrets_store, settings
-    token = settings.get(LOGIN_KEY, "", conn=conn)
+    token = settings.get(_login_key(root), "", conn=conn)
     plain = secrets_store.decrypt(token) if token else None
     try:
         data = json.loads(plain) if plain else None
@@ -423,14 +531,14 @@ def smb_login(conn):
     return (data["user"], data["password"]) if isinstance(data, dict) and data.get("user") and data.get("password") else None
 
 
-def smb_login_status(conn):
+def smb_login_status(conn, root=None):
     """What the Storage page may show: whether a login is stored and for which user. Never the password."""
     from synchub import settings
-    login = smb_login(conn)
-    return {"set": bool(login), "user": login[0] if login else None, "lost": bool(settings.get(LOGIN_KEY, "", conn=conn)) and not login}
+    login = smb_login(conn, root)
+    return {"set": bool(login), "user": login[0] if login else None, "lost": bool(settings.get(_login_key(root), "", conn=conn)) and not login}
 
 
-def smb_cred_file(conn):
-    """The credentials file text for /etc/synchub-smb.cred, or None."""
-    login = smb_login(conn)
+def smb_cred_file(conn, root=None):
+    """The credentials file text for /etc/synchub-smb.cred (or /etc/synchub-<root>.cred), or None."""
+    login = smb_login(conn, root)
     return f"username={login[0]}\npassword={login[1]}\n" if login else None
